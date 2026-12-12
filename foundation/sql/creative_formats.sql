@@ -25,14 +25,14 @@ formats AS (
 SELECT
   selection.creative_format,
   selection.ad_spend,
-  SAFE_DIVIDE(selection.ad_spend, SUM(selection.ad_spend) OVER ()) AS share_of_spend,
-  comparison.ad_spend AS compare_ad_spend,
-  SAFE_DIVIDE(selection.ad_spend, comparison.ad_spend) - 1 AS ad_spend_change,
-  selection.creatives,
   selection.platform_roas,
-  comparison.platform_roas AS compare_platform_roas,
   SAFE_DIVIDE(selection.platform_roas, comparison.platform_roas) - 1 AS platform_roas_change,
-  selection.click_through_rate
+  SAFE_DIVIDE(selection.ad_spend, SUM(selection.ad_spend) OVER ()) AS share_of_spend,
+  selection.creatives,
+  SAFE_DIVIDE(selection.ad_spend, comparison.ad_spend) - 1 AS ad_spend_change,
+  selection.click_through_rate,
+  comparison.ad_spend AS compare_ad_spend,
+  comparison.platform_roas AS compare_platform_roas
 FROM formats selection
 LEFT JOIN formats comparison ON comparison.position = 2 AND comparison.creative_format = selection.creative_format
 WHERE selection.position = 1

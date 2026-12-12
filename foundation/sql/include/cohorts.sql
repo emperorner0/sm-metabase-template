@@ -36,6 +36,6 @@ cohort_cells AS (
     CONCAT(FORMAT_DATE('%B %Y', cohort_month), ' · ',
       -- @include channel_name
       , IF((SELECT COUNT(DISTINCT sm_store_id) FROM store_cells) > 1, CONCAT(' · ', sm_store_id), '')) AS cohort,
-    store_cells.* EXCEPT (sm_store_id, sm_channel)
+    store_cells.*
   FROM store_cells
 ),

@@ -13,7 +13,7 @@ const previous = commerce(56857.26, 758, 14142.17, 19152);
 const lastYear = commerce(53733.23, 720, 13547.78, 18446);
 const geography = {net_revenue: 62480.50, orders: 812, mapped_coverage: 0.97};
 const dates = Array.from({length: 28}, (_, i) => `2026-10-${String(1 + i).padStart(2, '0')}`);
-const channels = ['online_dtc', 'amazon', 'retail', 'wholesale'];
+const channels = ['Online DTC', 'Amazon', 'Retail', 'Wholesale'];
 const platforms = ['Meta', 'Google', 'TikTok'];
 const products = ['Cotton weekend tote', 'Canvas shoulder bag', 'Linen travel pouch', 'Wool scarf', 'Weekend duffel'];
 const scaled = (obj, factor) => Object.fromEntries(Object.entries(obj).map(([key, value]) =>
@@ -25,7 +25,7 @@ const cohortRate = (month, index) => month === 0 ? 1 : .47 / (1 + month * .32) +
 const cohortValue = (month, index) => 28 + month * 4.5 + index * 1.8;
 const matrixCohorts = [...['Nov 2025','Dec 2025','Jan 2026','Feb 2026','Mar 2026','Apr 2026'], ...cohorts];
 const matrix = matrixCohorts.map((cohort, i) => {
-  const row = {cohort, cohort_size: 220 + 12 * i};
+  const row = {cohort, cohort_size: 220 + 12 * i, last_elapsed_month:11-i};
   for (let m = 0; m < 12; m++) {
     row['rate_month_' + m] = m + i < matrixCohorts.length ? Math.round(row.cohort_size * cohortRate(m, i - 6)) / row.cohort_size : null;
     row['value_month_' + m] = m + i < matrixCohorts.length ? cohortValue(m, i - 6) : null;
@@ -75,7 +75,10 @@ const businessDays = currentDays.map((row, i) => {
   return businessRow(dates[i], row, daily, 1);
 });
 const businessTotal = businessRow('Selected period total', measures, splitAt(runningCents, runningOrders), dates.length);
-const business = [businessTotal, ...businessDays.toReversed()];
+const business = [businessTotal, ...businessDays.toReversed()].map((row,i,rows)=>{
+  const prior=i ? rows[i+1]?.net_revenue : null;
+  return {...row,net_revenue_difference:prior==null ? null : cents(row.net_revenue-prior),net_revenue_change:prior ? row.net_revenue/prior-1:null};
+});
 function allocate(amount, shares, precision = 100) {
   let allocated = 0;
   return shares.map((share, index) => {
@@ -128,9 +131,9 @@ const paidTrend = currentDays.flatMap((day, i) => {
 });
 const formats = ['Video','Carousel','Image'];
 const creativeRows = platformRows.flatMap((platform, p) => divideDelivery(platform,[.40,.29,.21,.10]).slice(0,3).map((ad,i) => ({
-  image_url: null, ad_platform: platform.ad_platform, creative_title: products[(p+i)%products.length] + ' · ' + formats[i],
-  creative_format: formats[i], first_spend: ['2026-09-03','2026-10-06','2026-10-21'][(p+i)%3],
-  ...ad, compare_ad_spend: cents(ad.ad_spend / 1.09), ad_spend_change: .09, compare_platform_roas: 3.25, platform_roas_change: ad.platform_roas / 3.25 - 1,
+  creative_title: products[(p+i)%products.length] + ' · ' + formats[i],
+  ...ad, ad_platform: platform.ad_platform, image_url: null, creative_format: formats[i], first_spend: ['2026-09-03','2026-10-06','2026-10-21'][(p+i)%3],
+  compare_ad_spend: cents(ad.ad_spend / 1.09), ad_spend_change: .09, compare_platform_roas: 3.25, platform_roas_change: ad.platform_roas / 3.25 - 1,
   creative_body: 'Autumn collection', call_to_action: 'Shop now', ad_url: null, creative_id: 'sample-' + p + i
 }))).sort((a,b) => b.ad_spend - a.ad_spend);
 const creative = summarizeDelivery(creativeRows);
@@ -147,7 +150,7 @@ const groupGeo = (labels, key, shares, orders, revenue, prior) => {
   const counts = allocate(orders, shares, 1);
   return breakdown(labels, revenue, prior, shares).map((r,i) => ({[key]: r.name, orders: counts[i], net_revenue: r.value,
     net_revenue_per_order: r.value / counts[i],
-    compare_net_revenue: r.compare_value, net_revenue_change: r.value_change}));
+    compare_net_revenue: r.compare_value, net_revenue_difference:r.value_difference, net_revenue_change: r.value_change}));
 };
 const countries = groupGeo([...areas, '(unknown)'], 'country', [.6,.22,.10,.05,.03], geography.orders, geography.net_revenue, previous.net_revenue)
   .map(row => ({...row, share_of_net_revenue: row.net_revenue / geography.net_revenue}));
@@ -165,7 +168,9 @@ const deductions = deductionLines(measures.net_revenue), previousDeductions = de
 const comparison = ['Selected period', 'Previous 28 days', 'Same period last year'].map((period, i) => ({period, start_date: ['2026-10-01','2026-09-03','2025-10-01'][i],
     end_date: ['2026-10-28','2026-09-30','2025-10-28'][i], ...Object.fromEntries(['net_revenue','summary_orders','ad_spend','mer'].flatMap(name => [
       ['period_' + name, [measures, previous, lastYear][i][name]], [name + '_change', i ? measures[name] / [measures, previous, lastYear][i][name] - 1 : null]]))}));
-const productRows = rank.map(({name, ...metrics}) => ({image_url: null, product_title: name, variant_title: 'Standard', ...metrics,
+const productMoney = amount => amount.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+const productRows = rank.map(({name, ...metrics}) => ({image_url: null, product_title: name, variant_title: 'Standard', period_presence:'Both periods', ranked_measure:'Net revenue', ...metrics,
+  selected_display: productMoney(metrics.value), prior_display: productMoney(metrics.compare_value), change_display: productMoney(metrics.value_difference),
   refund_rate: .032, missing_cost_lines: 0, zero_cost_lines: 0}));
 const subscriptionDays = [];
 const openingSubscriptions = 460;
@@ -209,7 +214,7 @@ const fulfillment = [109, 88, 75, 65, 52, 41, 34, 28, 23, 18, 12, 9, 6, 4].map((
 const tickets = [96, 77, 68, 52, 45, 35, 32, 21, 17, 14, 11, 8, 7, 3, 2].map((age_hours, i) => ({
   ticket_id: String(1480 + i), subject: ['Where is my order?', 'Change my shipping address', 'Start a return', 'Item arrived damaged',
     'Discount code not applied'][i % 5], ticket_status: 'Open', age_hours, priority: i % 4 === 0 ? 'High' : 'Normal',
-  team: i % 3 === 0 ? 'Customer care' : 'Returns', channel: i % 2 ? 'Chat' : 'Email',
+  team: i%7===0 ? 'Unassigned':i % 3 === 0 ? 'Customer care' : 'Returns', channel: i % 2 ? 'Chat' : 'Email',
   assignee: i % 5 === 4 ? 'Unassigned' : ['Sam Lee', 'Alex Kim', 'Riley Park'][i % 3],
   help_desk_url: 'https://example.gorgias.com/app/ticket/' + (1480 + i),
 }));
@@ -222,6 +227,15 @@ function ageBands(queue) {
 }
 const channelOrders = [['Paid search', 231], ['Email', 189], ['Organic search', 156], ['Direct', 124], ['Paid social', 86], ['No primary channel', 12],['No signals',10],['Conflicting primary channels',4]];
 const attributedOrders = channelOrders.reduce((total, [, orders]) => total + orders, 0);
+const campaigns = platformRows.map((row, i) => ({
+    campaign_name: ['Autumn collection','Everyday essentials','New arrivals'][i], ad_spend: row.ad_spend,
+    ad_spend_difference:adSpend[i].value_difference, platform_roas:row.platform_roas, roas_difference:i ? .3 : -.35,
+    platform_conversions:row.platform_conversions,review: !i && adSpend[i].value_difference>0 ? 'Spend up, return down' : 'Spend up, return up',
+    ad_platform:row.ad_platform, platform_revenue:row.platform_revenue, impressions:row.impressions, clicks:row.clicks,
+    click_through_rate:row.click_through_rate, cost_per_click:row.ad_spend/row.clicks, cost_per_platform_conversion:row.cost_per_platform_conversion,
+    ad_account_id:'account-'+i, ad_campaign_id:'campaign-'+i, source_system:['meta_ads','google_ads','tiktok_ads'][i]
+  }));
+
 export const rows = {
 
   subscriber_movement: subscriptionDays.toReversed().map(day => ({
@@ -278,7 +292,7 @@ export const rows = {
       "currency": "USD",
       "monthly_run_rate": 14250,
       "unknown_mrr_subscriptions": 1,
-      "at_risk_mrr": 575,
+      "platform":"Recharge", "active_recovery_mrr":575, "at_risk_mrr": 0,
       "excluded_bundles": 2
     }
   ],
@@ -354,15 +368,18 @@ export const rows = {
   renewal_stock: [
     ...stockCover.slice(0, 3).map((stock, i) => {
       const due = [stock.available_units + 4, stock.available_units, 3][i];
-      return {store_id: stock.store_id, product: stock.product, variant: stock.variant, variant_key: stock.variant_key,
+      return {store_id: stock.store_id, product: stock.product, variant: stock.variant, variant_key: stock.variant_key, sku:stock.variant_key.replace("Variant-","SKU-"),
         due_units: due, available_units: stock.available_units, short_units: Math.max(0, due - stock.available_units),
         stock_status: due > stock.available_units ? 'Shortfall' : 'Sufficient stock', next_due: '2026-10-30'};
     }),
-    {store_id: 'store-1', product: 'Retired gift set', variant: null, variant_key: null, due_units: 5,
+    {store_id: 'store-1', product: 'Retired gift set', variant: null, variant_key: null, sku:null, due_units: 5,
       available_units: null, short_units: null, stock_status: 'Unknown · variant unmatched', next_due: '2026-11-02'},
-    {store_id: 'store-1', product: 'New gift set', variant: 'Holiday', variant_key: 'NEW-GIFT', due_units: 3,
+    {store_id: 'store-1', product: 'New gift set', variant: 'Holiday', variant_key: 'NEW-GIFT', sku:null, due_units: 3,
       available_units: null, short_units: null, stock_status: 'Unknown · no eligible stock position', next_due: '2026-11-03'},
-  ],
+  ].sort((a,b) => {
+    const priority = r => r.short_units > 0 ? 0 : r.short_units === null ? 1 : 2;
+    return priority(a) - priority(b) || b.short_units - a.short_units || a.next_due.localeCompare(b.next_due);
+  }),
   "service_quality": [
     {
       "source_system": "Gorgias",
@@ -371,7 +388,7 @@ export const rows = {
       "closed_count": closedByTeam[0],
       "agent_handled": Math.floor(closedByTeam[0] * .8),
       "resolution_hours": 12.3,
-      "one_touch_pct": 41.2,
+      "single_message_pct": 41.2,
       "csat": 4.6,
       "responses": 17,
       "csat_response_rate": Math.round(1000 * 17 / closedByTeam[0]) / 10
@@ -383,7 +400,7 @@ export const rows = {
       "closed_count": closedByTeam[1],
       "agent_handled": Math.floor(closedByTeam[1] * .7),
       "resolution_hours": 2.1,
-      "one_touch_pct": 63.5,
+      "single_message_pct": 63.5,
       "csat": 4.3,
       "responses": 9,
       "csat_response_rate": Math.round(1000 * 9 / closedByTeam[1]) / 10
@@ -393,13 +410,13 @@ export const rows = {
   undated_closures: [{undated_closed: 3}],
   "first_reply": [
     {
-      "channel": "Email",
+      "source_system":"Gorgias", "channel": "Email",
       "opened_count": openedByChannel[0],
       "replied_count": Math.floor(openedByChannel[0] * .90),
       "first_reply_hours": 2.4
     },
     {
-      "channel": "Chat",
+      "source_system":"Gorgias", "channel": "Chat",
       "opened_count": openedByChannel[1],
       "replied_count": Math.floor(openedByChannel[1] * .88),
       "first_reply_hours": 0.2
@@ -454,11 +471,14 @@ export const rows = {
   inventory_totals: [{available_units: inventory.reduce((n, r) => n + r.inventory_quantity_available, 0),
     out_of_stock_positions: inventory.filter(r => r.inventory_quantity_available <= 0).length, latest_stock_day: new Intl.DateTimeFormat('en-GB', {day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'})
       .format(new Date(dates.at(-1) + 'T08:00:00Z')), eligible_positions: inventory.length}],
+  fulfillment_summary:[{oldest_hours:Math.max(...fulfillment.map(r=>r.age_hours)),known_units:fulfillment.reduce((n,r)=>n+r.remaining_units,0),
+    partial_orders:fulfillment.filter(r=>r.fulfillment_status==='Partially fulfilled').length}],
+  support_summary:[{oldest_hours:Math.max(...tickets.map(r=>r.age_hours)),unassigned_tickets:tickets.filter(r=>r.team==='Unassigned').length}],
   fulfillment, fulfillment_age: ageBands(fulfillment),
   shopify_updates: [{updates_through: '28 Oct 08:00'}], customer_service: tickets, service_age: ageBands(tickets),
   ticket_arrivals: ticketArrivals,
   attribution: channelOrders.map(([marketing_channel, attributed_orders]) => ({
-    marketing_channel, attributed_orders, eligible_order_count: attributedOrders, share_of_orders_shown: attributed_orders / attributedOrders,
+    marketing_channel, attributed_orders, assigned_share:channelOrders.slice(0,5).reduce((n,row)=>n+row[1],0)/attributedOrders, eligible_order_count: attributedOrders, share_of_orders_shown: attributed_orders / attributedOrders,
   })),
   // Store 2 has only the core sources: its commerce sources need data or are awaiting a first
   // snapshot, and its purchase journeys are not published.
@@ -473,7 +493,11 @@ export const rows = {
   })).sort((a, b) => Number(['Needs data', 'Not published'].includes(b.availability)) - Number(['Needs data', 'Not published'].includes(a.availability))
     || a.sm_store_id.localeCompare(b.sm_store_id) || a.report_data.localeCompare(b.report_data)),
   kpis: [{start_date: dates[0], ...measures, ...prefixed('compare_', previous), ...prefixed('compare2_', lastYear)}], product_totals: [compared({net_revenue: 62480.50, units: 1940})],
-  comparison,
+  comparison:comparison.map((row,i)=>{
+    const volume_effect=i ? cents((measures.summary_orders-row.period_summary_orders)*row.period_net_revenue/row.period_summary_orders) : null;
+    const net_revenue_difference=i ? cents(measures.net_revenue-row.period_net_revenue):null;
+    return {...row,net_revenue_difference,volume_effect,value_effect:i ? cents(net_revenue_difference-volume_effect):null};
+  }),
   comparison_measures: Object.entries({net_revenue: 'Net revenue', summary_orders: 'Orders', ad_spend: 'Ad spend', mer: 'MER'})
     .flatMap(([key, label]) => comparison.map(row => ({measure_period: label + ' · ' + row.period,
       display_value: key === 'summary_orders' ? String(row.period_summary_orders) :
@@ -503,16 +527,14 @@ export const rows = {
       platform_revenue: row.platform_revenue, platform_roas: row.platform_revenue / row.ad_spend,
       platform_revenue_per_conversion: row.platform_revenue / row.platform_conversions, cost_per_platform_conversion: row.ad_spend / row.platform_conversions};
   }),
+  creative_coverage:[{ad_platform:'All platforms',linked_share:creative.ad_spend/measures.ad_spend,
+    unlinked_spend:cents(measures.ad_spend-creative.ad_spend),ad_spend:measures.ad_spend}],
   paid_channel: platformRows,
-  paid_campaign: platformRows.map((row, i) => ({
-    ad_platform: row.ad_platform, ad_account_id: 'account-' + i, ad_campaign_id: 'campaign-' + i,
-    campaign_name: ['Autumn collection','Everyday essentials','New arrivals'][i], ad_spend: row.ad_spend,
-    impressions: row.impressions, clicks: row.clicks, click_through_rate: row.click_through_rate,
-    cost_per_click: row.ad_spend / row.clicks, platform_conversions: row.platform_conversions,
-    platform_revenue: row.platform_revenue, platform_roas: row.platform_roas,
-    cost_per_platform_conversion: row.cost_per_platform_conversion,
-    source_system: ['meta_ads', 'google_ads', 'tiktok_ads'][i]
-  })),
+  paid_campaign: campaigns,
+  paid_movement: [...new Set(campaigns.map(row => row.review))].map(review => {
+    const group = campaigns.filter(row => row.review === review);
+    return {review, movement_spend: group.reduce((n,r) => n + r.ad_spend, 0), campaign_count: group.length};
+  }).sort((a,b) => b.movement_spend - a.movement_spend),
   paid_trend: paidTrend,
   paid_breakdown: adSpend.map(r => ({name: r.name, ad_spend: r.value, share_of_spend: r.share_of_total, compare_ad_spend: r.compare_value,
     ad_spend_difference: r.value_difference, ad_spend_change: r.value_change})), creative_totals: [{start_date: dates[0], ad_spend: creative.ad_spend,
@@ -536,7 +558,11 @@ export const rows = {
       second_purchase_rate: second_purchase_customers / row.cohort_size, lifetime_revenue_per_customer: cohort_value * 2,
       gross_profit_lifetime_value: cohort_value, cohort_rate, cohort_value};
   })),
-  retention_matrix: matrix, retention_segments: [],
+  retention_channels: [{acquisition_channel: 'Online DTC', coverage: 'Showing'}],
+  retention_month_one: matrix.slice(0,-1).map(({cohort,cohort_size,rate_month_1,value_month_1},i)=>({cohort,cohort_size,retention_rate:rate_month_1,
+    month_age:1,lifetime_revenue_per_customer:value_month_1*2,gross_profit_lifetime_value:value_month_1,
+    active_customers:Math.round(rate_month_1*cohort_size),point_change:i ? 100*(rate_month_1-matrix[i-1].rate_month_1) : null})).reverse(),
+  retention_matrix: matrix.toReversed(), retention_segments: [],
   geography_totals: [compared(geography)], geography: countries, geography_regions: locations, geography_states: states.map(({region, orders, net_revenue}) => ({region, orders, net_revenue})),
   geography_trend: dates.map((date, i) => ({date, net_revenue: currentDays[i].net_revenue, orders: currentDays[i].summary_orders})),
   orders: dates.toReversed().map((date, i) => ({processed_at: date, order_name: '#' + (9310 - i), store_id: 'store-1', channel: channels[i % 4],
@@ -567,6 +593,9 @@ rows.subscription_period_comparison = [['Starts','period_starts'],['Active cance
     return {measure, selected_count, prior_count, change_rate: prior_count ? (selected_count - prior_count) / prior_count : null,
       selected_dates: '2026-10-01 – 2026-10-28', prior_dates: '2026-09-03 – 2026-09-30'};
   });
+rows.subscription_period_comparison.push({...rows.subscription_period_comparison[0],measure:'Other balance changes',
+  selected_count:movement.closing_active-movement.opening_active-movement.period_starts+movement.period_cancellations+movement.period_passive,
+  prior_count:null,change_rate:null});
 function coverageRows(inputs) {
   const actions = new Set();
   return inputs.map(row => {

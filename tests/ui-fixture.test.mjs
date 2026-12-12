@@ -142,3 +142,17 @@ test('support breakdowns reconcile to the observed arrivals and closures in the 
   assert.equal(sum(rows.service_quality,'closed_count'), sum(rows.closed_tickets,'closed_count'));
   assert.equal(sum(rows.first_reply,'opened_count'), sum(rows.ticket_arrivals,'tickets_received'));
 });
+
+test('campaign groups and same-age retention reconcile to the detail views', () => {
+  for (const group of rows.paid_movement) {
+    const detail = rows.paid_campaign.filter(row => row.review === group.review);
+    assert.equal(group.campaign_count, detail.length);
+    assert.equal(group.movement_spend, detail.reduce((total, row) => total + row.ad_spend, 0));
+  }
+  assert.equal(rows.paid_movement.reduce((n, group) => n + group.campaign_count, 0), rows.paid_campaign.length);
+  for (const row of rows.retention_month_one) {
+    const cohort = rows.retention_matrix.find(entry => entry.cohort === row.cohort);
+    assert.equal(row.retention_rate, cohort.rate_month_1);
+    assert.equal(row.gross_profit_lifetime_value, cohort.value_month_1);
+  }
+});

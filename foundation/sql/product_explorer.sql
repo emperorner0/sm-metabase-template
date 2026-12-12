@@ -1,17 +1,7 @@
 WITH
 -- @include product_ranked
 SELECT
-  image_url,
-  product_title,
-  variant_title,
-  value,
-  share_of_total,
-  compare_value,
-  value - compare_value AS value_difference,
-  SAFE_DIVIDE(value, compare_value) - 1 AS value_change,
-  refund_rate,
-  missing_cost_lines,
-  zero_cost_lines
+-- @include product_columns
 FROM shared
 -- Find a product keeps the rows whose product or variant title contains the text, or whose
 -- product ID, variant ID or a SKU sold is exactly it, before the limit.

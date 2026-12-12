@@ -21,6 +21,7 @@ SELECT
   selection.country,
   selection.orders,
   selection.net_revenue,
+  selection.net_revenue - comparison.net_revenue AS net_revenue_difference,
   SAFE_DIVIDE(selection.net_revenue, selection.orders) AS net_revenue_per_order,
   SAFE_DIVIDE(selection.net_revenue, SUM(selection.net_revenue) OVER ()) AS share_of_net_revenue,
   comparison.net_revenue AS compare_net_revenue,
@@ -28,4 +29,4 @@ SELECT
 FROM countries selection
 LEFT JOIN countries comparison ON comparison.position = 2 AND comparison.country = selection.country
 WHERE selection.position = 1
-ORDER BY selection.net_revenue DESC, selection.country
+ORDER BY ABS(selection.net_revenue - comparison.net_revenue) DESC NULLS LAST, selection.net_revenue DESC, selection.country

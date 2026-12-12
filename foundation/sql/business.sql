@@ -4,6 +4,7 @@ measures AS (
   SELECT
     CASE {{grain}} WHEN 'week' THEN DATE_TRUNC(date, WEEK(MONDAY)) WHEN 'month' THEN DATE_TRUNC(date, MONTH) ELSE date END AS period_start,
     -- The selected period, so an edge period is partial by the dates, not by which days have rows.
+    ANY_VALUE(selected.has_gaps) AS has_gaps,
     ANY_VALUE(selected.start_date) AS first_date,
     ANY_VALUE(selected.end_date) AS last_date,
     COUNT(DISTINCT date) AS days_with_rows,
@@ -48,6 +49,15 @@ SELECT
   measures.repeat_orders,
   SAFE_DIVIDE(measures.repeat_revenue, measures.repeat_orders) AS repeat_revenue_per_order,
   SAFE_DIVIDE(measures.repeat_revenue, measures.net_revenue) AS repeat_share_of_revenue,
-  measures.days_with_rows
+  measures.days_with_rows,
+  measures.net_revenue - prior.net_revenue AS net_revenue_difference,
+  SAFE_DIVIDE(measures.net_revenue, prior.net_revenue) - 1 AS net_revenue_change
 FROM measures
+LEFT JOIN measures prior
+  ON prior.period_start = CASE {{grain}} WHEN 'week' THEN DATE_SUB(measures.period_start, INTERVAL 7 DAY)
+    WHEN 'month' THEN DATE_SUB(measures.period_start, INTERVAL 1 MONTH) ELSE DATE_SUB(measures.period_start, INTERVAL 1 DAY) END
+  AND prior.period_start >= measures.first_date
+  AND measures.last_date >= CASE {{grain}} WHEN 'week' THEN DATE_ADD(measures.period_start, INTERVAL 6 DAY)
+    WHEN 'month' THEN LAST_DAY(measures.period_start, MONTH) ELSE measures.period_start END
+  AND NOT measures.has_gaps
 ORDER BY measures.period_start IS NULL DESC, measures.period_start DESC

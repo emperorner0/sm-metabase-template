@@ -13,6 +13,7 @@ cells AS (
 SELECT
   cohort,
   MAX(cohort_size) AS cohort_size,
+  DATE_DIFF((SELECT month FROM as_of), MIN(cohort_month), MONTH) AS last_elapsed_month,
   MAX(IF(month_age = 0, rate, NULL)) AS rate_month_0,
   MAX(IF(month_age = 1, rate, NULL)) AS rate_month_1,
   MAX(IF(month_age = 2, rate, NULL)) AS rate_month_2,
@@ -39,4 +40,4 @@ SELECT
   MAX(IF(month_age = 11, value, NULL)) AS value_month_11
 FROM cells
 GROUP BY cohort
-ORDER BY MIN(cohort_month), cohort
+ORDER BY MIN(cohort_month) DESC, cohort

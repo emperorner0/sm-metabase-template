@@ -22,7 +22,6 @@ period_days AS (
   SELECT selected.start_date, selected.end_date,
     IF(bounds.days_in_period IS NULL, NULL, DATE_DIFF(selected.end_date, selected.start_date, DAY) + 1) AS days_in_period,
     SUM(starts) AS period_starts, SUM(active_ends) AS period_cancellations, SUM(passive_ends) AS period_passive,
-    MAX(IF(date = selected.start_date AND observed_stores = store_count, active_count - starts + active_ends + passive_ends, NULL)) AS opening_active,
     MAX(IF(date = selected.end_date AND observed_stores = store_count, active_count, NULL)) AS closing_active,
     -- Requested days on which a store with rows in the period has none, at either end too:
     -- the period's flows are incomplete.
@@ -32,6 +31,11 @@ period_days AS (
   GROUP BY selected.start_date, selected.end_date, bounds.days_in_period
 ), selected_stores AS (
   SELECT sm_store_id, COUNT(DISTINCT date) AS days_with_rows FROM selected_rows GROUP BY sm_store_id
+), opening AS (
+  SELECT SUM(subscriptions_active) AS opening_active
+  FROM `DATASET.rpt_subscriptions_performance_daily` JOIN selected_stores USING (sm_store_id) CROSS JOIN period_totals
+  WHERE UNIX_DATE(date) = UNIX_DATE(start_date) - 1
+  HAVING COUNT(DISTINCT IF(subscriptions_active IS NOT NULL, sm_store_id, NULL)) = (SELECT COUNT(*) FROM selected_stores)
 ), previous_by_store AS (
   SELECT sm_store_id, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS active_ends,
     SUM(subscriptions_cancelled_passive) AS passive_ends
@@ -45,5 +49,5 @@ period_days AS (
   FROM previous_by_store
   HAVING COUNT(*) = (SELECT COUNT(*) FROM selected_stores)
 )
-SELECT period_totals.end_date, period_totals.* EXCEPT (end_date), previous.*
-FROM period_totals LEFT JOIN previous ON TRUE
+SELECT period_totals.end_date, period_totals.* EXCEPT (end_date), opening.opening_active, previous.*
+FROM period_totals LEFT JOIN opening ON TRUE LEFT JOIN previous ON TRUE

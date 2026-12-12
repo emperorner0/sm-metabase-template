@@ -11,6 +11,7 @@ WITH upcoming AS (
 ), stock AS (
  -- A variant reads as its stock title, then its stock SKU, then its subscription SKU; the key shows only when none exists.
  SELECT sm_store_id,sm_product_variant_key,COALESCE(MAX(NULLIF(TRIM(product_variant_title), '')), MAX(NULLIF(TRIM(sku), ''))) AS variant_label,
+  IF(COUNT(DISTINCT NULLIF(TRIM(sku), '')) = 1, MAX(NULLIF(TRIM(sku), '')), NULL) AS stock_sku,
   SUM(inventory_quantity_available) AS available_units FROM (
   SELECT * FROM `DATASET.obt_inventory_positions` WHERE sm_store_id IN (SELECT DISTINCT sm_store_id FROM upcoming)
   -- @include inventory_eligibility
@@ -21,6 +22,6 @@ WITH upcoming AS (
 SELECT sm_store_id AS store_id, product,IF(sm_product_variant_key IS NULL,NULL,COALESCE(variant_label,sku,sm_product_variant_key)) AS variant,sm_product_variant_key AS variant_key,due_units,available_units,GREATEST(due_units-available_units,0) AS short_units,
  CASE WHEN sm_product_variant_key IS NULL THEN 'Unknown · variant unmatched'
       WHEN available_units IS NULL THEN 'Unknown · no eligible stock position'
-      WHEN due_units > available_units THEN 'Shortfall' ELSE 'Sufficient stock' END AS stock_status, next_due
+      WHEN due_units > available_units THEN 'Shortfall' ELSE 'Sufficient stock' END AS stock_status, next_due, stock_sku AS sku
 FROM variants LEFT JOIN stock USING(sm_store_id,sm_product_variant_key)
-ORDER BY short_units DESC NULLS LAST,next_due,variant_key LIMIT 100
+ORDER BY CASE WHEN due_units > available_units THEN 0 WHEN available_units IS NULL THEN 1 ELSE 2 END, short_units DESC,next_due,variant_key LIMIT 100

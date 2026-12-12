@@ -20,7 +20,7 @@ SELECT source_system,
   AS channel, COUNT(*) AS closed_count,
  COUNTIF(is_agent_handled) AS agent_handled,
  ROUND(APPROX_QUANTILES(IF(is_agent_handled, TIMESTAMP_DIFF(ticket_closed_at,ticket_created_at,SECOND) / 3600.0, NULL),100)[SAFE_OFFSET(50)],1) AS resolution_hours,
- ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(*)), 1) AS one_touch_pct,
+ ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(*)), 1) AS single_message_pct,
  ROUND(AVG(SAFE_CAST(ticket_csat_score AS FLOAT64)),2) AS csat, COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)) AS responses,
  ROUND(100 * SAFE_DIVIDE(COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)), COUNT(*)), 1) AS csat_response_rate
 FROM tickets GROUP BY source_system,team,channel ORDER BY closed_count DESC,source_system,team,channel LIMIT 100

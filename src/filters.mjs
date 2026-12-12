@@ -64,7 +64,7 @@ function registry({store, asOf}) {
     {id: 'product_rank', name: 'Rank by', variable: 'text', ...choice([['net_revenue', 'Net revenue'], ['units', 'Net units'],
       ['gross_profit', 'Product gross profit'], ['refunds', 'Refund amount'], ['refunded_units', 'Refunded units']], 'net_revenue')},
     {id: 'product_ranking', name: 'Ranking', variable: 'text', ...choice([['largest', 'Largest value'], ['gainers', 'Period gainers'],
-      ['decliners', 'Period decliners']], 'largest')},
+      ['decliners', 'Period decliners'], ['current','Selected period only'], ['prior','Comparison only']], 'largest')},
     {id: 'product_search', name: 'Find a product', variable: 'text', ...text},
     {id: 'acquisition', name: 'Segment cohorts by', variable: 'text', ...choice([['no_filters', 'All acquisition orders'],
       ['order_type_(sub_vs._one_time)', 'First-order type'], ['discount_code', 'Discount code'], ['source/medium', 'Source / medium'],
@@ -73,7 +73,8 @@ function registry({store, asOf}) {
     // Cohorts read one acquisition sales channel, never the shared Channel: clear, the first
     // valid channel the scoped stores have cohorts for (foundation/sql/include/acquisition.sql).
     {id: 'acquisition_channel', name: 'Acquisition sales channel', variable: 'text',
-      ...list(VALID_SALES_CHANNELS.map(c => [c, CHANNEL_NAMES[c]]))},
+      ...list(VALID_SALES_CHANNELS.filter(c => !["retail","wholesale","tiktok_shop"].includes(c)).map(c => [c, CHANNEL_NAMES[c]]))},
+    {id: 'cohort_age', name: 'Compare at age', variable: 'text', ...choice([['1', 'Month 1'], ['3', 'Month 3'], ['6', 'Month 6'], ['9', 'Month 9']], '1')},
     {id: 'cohorts', name: 'Chart cohorts', variable: 'text', ...choice([['latest', 'Latest 6'], ['earliest', 'Earliest 6']], 'latest')},
     {id: 'rate', name: 'Rate measure', variable: 'text', ...choice([['retention', 'Monthly retention'],
       ['second_purchase', 'Purchased a second time']], 'retention')},

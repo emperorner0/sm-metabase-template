@@ -23,6 +23,7 @@ SELECT
   selection.region,
   selection.orders,
   selection.net_revenue,
+  selection.net_revenue - comparison.net_revenue AS net_revenue_difference,
   SAFE_DIVIDE(selection.net_revenue, selection.orders) AS net_revenue_per_order,
   comparison.net_revenue AS compare_net_revenue,
   SAFE_DIVIDE(selection.net_revenue, comparison.net_revenue) - 1 AS net_revenue_change
@@ -30,5 +31,5 @@ FROM regions selection
 LEFT JOIN regions comparison
   ON comparison.position = 2 AND comparison.country = selection.country AND comparison.region = selection.region
 WHERE selection.position = 1
-ORDER BY selection.net_revenue DESC, selection.country, selection.region
+ORDER BY ABS(selection.net_revenue - comparison.net_revenue) DESC NULLS LAST, selection.net_revenue DESC, selection.country, selection.region
 LIMIT 500

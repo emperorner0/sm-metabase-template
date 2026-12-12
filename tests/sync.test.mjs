@@ -110,7 +110,7 @@ test('the billing totals and queue both need every column their shared billing s
   const absent = foundationTables.map(table => table.name !== 'obt_subscription_charges' ? table
     : {...table, fields: table.fields.filter(field => field.name !== 'charge_error_type')});
   const missing = definitions(compileCatalog([...rows, ...paidRows], absent, options.dataset, documented(absent)), absent, sql, options);
-  const billing = ['Failed and scheduled charge totals', 'Upcoming charges and failed payments'];
+  const billing = ['Failed and scheduled charge totals', 'Current Recharge billing queue'];
   assert.deepEqual(missing.unavailable.filter(item => billing.includes(item.name)),
     billing.map(name => ({name, reason: 'obt_subscription_charges has no synced charge_error_type.'})));
 });
@@ -155,7 +155,8 @@ test('comparison numbers use their own value for the empty state and preserve sh
     assert.equal(card.visualization_settings['scalar.field'], column);
     assert.ok(card.dataset_query.native.query.endsWith(`WHERE number_card.\`${column}\` IS NOT NULL\n`));
     assert.equal(card.dataset_query.native['template-tags'].store.required, true);
-    if (key === 'kpi_spend') {
+    if (key === 'kpi_spend' || key === 'kpis') {
+      // Net revenue has a separate dated comparison table to avoid a misleading single date.
       // A rise in ad spend is neither good nor bad, and Metabase colors every comparison,
       // so this card carries none: the value alone, as the App Starter shows it.
       assert.equal(card.display, 'scalar');
@@ -354,7 +355,7 @@ test('unavailable optional sources leave out only their cards and empty tabs', a
   const dashboard = m.dashboards.get(installed.ids['dashboard:foundation']);
   assert.deepEqual(dashboard.tabs.map(t => t.name), ['Overview', 'Business review', 'Performance tables']);
   assert.ok(!dashboard.dashcards.some(c => c.card_id === installed.ids['question:store_context']));
-  assert.ok(definition.unavailable.some(item => item.name === 'All stores' && /dim_stores/.test(item.reason)));
+  assert.ok(definition.unavailable.some(item => item.name === 'Stores · revenue vs first comparison' && /dim_stores/.test(item.reason)));
   assert.ok(definition.unavailable.some(item => item.name === 'Reporting context' && /not synced/.test(item.reason)));
   assert.ok(definition.unavailable.some(item => item.name === 'SourceMedium paid marketing'));
   const performance = m.dashboards.get(installed.ids['dashboard:performance']);
@@ -638,7 +639,7 @@ test('a currency-checked install without --store retains optional multi-store fi
 });
 
 for (const [source, question, name] of [
-  ['dim_data_dictionary', 'data_health', 'Source freshness'],
+  ['dim_data_dictionary', 'data_health', 'Latest published data by source'],
   ['obt_order_lines', 'product_totals', 'Product net revenue'],
 ]) {
   for (const state of ['missing', 'inactive']) {
@@ -674,15 +675,24 @@ test('section filters show on their cards, and a filter other tabs read stays in
   };
   assert.deepEqual(inline('dashboard:summary', 'trend'), ['trend_values']);
   assert.deepEqual(inline('dashboard:summary', 'business'), ['grain']);
-  assert.deepEqual(inline('dashboard:paid', 'paid_trend'), ['grain']);
-  assert.deepEqual(inline('dashboard:product', 'product'), ['product_group', 'product_ranking']);
+  assert.deepEqual(inline('dashboard:paid', 'paid_trend'), ['grain', 'paid_metric']);
+  for (const key of ['dashboard:retention', 'dashboard:foundation'])
+    assert.deepEqual(inline(key, 'retention_month_one'), ['cohort_age']);
+  for (const key of ['dashboard:paid', 'dashboard:foundation']) {
+    const dashboard = m.dashboards.get(installed.ids[key]);
+    const scope = question => dashboard.dashcards.find(c => c.card_id === installed.ids[`question:${question}`])
+      .parameter_mappings.map(mapping => mapping.parameter_id).sort();
+    assert.ok(scope('paid_campaign').includes('compare'));
+    assert.deepEqual(scope('paid_movement'), scope('paid_campaign'));
+  }
+  assert.deepEqual(inline('dashboard:product', 'product'), ['product_group', 'product_rank', 'product_ranking']);
   assert.deepEqual(inline('dashboard:product', 'product_explorer'), ['product_search']);
   assert.deepEqual(inline('dashboard:orders', 'orders'), ['order_search', 'population']);
   assert.deepEqual(inline('dashboard:summary', 'kpis'), [], 'scope filters stay in the bar');
   // Period drives cards on Business review, Performance tables and Paid marketing, so in the
   // combined dashboard no single card may hold it.
   assert.deepEqual(inline('dashboard:foundation', 'business'), []);
-  assert.deepEqual(inline('dashboard:foundation', 'paid_trend'), []);
+  assert.deepEqual(inline('dashboard:foundation', 'paid_trend'), ['paid_metric']);
   assert.deepEqual(inline('dashboard:foundation', 'trend'), ['trend_values']);
   const combined = m.dashboards.get(installed.ids['dashboard:foundation']);
   assert.ok(combined.parameters.some(p => p.id === 'grain'), 'a filter shown on a card is still the dashboard\'s');

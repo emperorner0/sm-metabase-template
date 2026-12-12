@@ -4,6 +4,8 @@ WITH
 totals AS (
   SELECT
     periods.position AS period_position,
+    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_net_revenue, 0)) AS net_revenue,
+    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_count, 0)) AS summary_orders,
     SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), new_customer_order_net_revenue, 0)) AS new_revenue,
     SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), new_customer_order_count, 0)) AS new_orders,
     SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), repeat_customer_order_net_revenue, 0)) AS repeat_revenue,
@@ -19,7 +21,8 @@ items AS (
   FROM totals,
   UNNEST([
     STRUCT(1 AS position, 'New-customer orders' AS purchase_type, new_revenue AS net_revenue, new_orders AS summary_orders),
-    STRUCT(2, 'Repeat-customer orders', repeat_revenue, repeat_orders)
+    STRUCT(2, 'Repeat-customer orders', repeat_revenue, repeat_orders),
+    STRUCT(3, 'Unclassified balance', net_revenue - new_revenue - repeat_revenue, summary_orders - new_orders - repeat_orders)
   ]) item
 )
 SELECT

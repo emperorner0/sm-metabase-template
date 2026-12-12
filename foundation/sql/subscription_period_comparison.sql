@@ -10,6 +10,10 @@ SELECT flow.measure, flow.selected_count, flow.prior_count, SAFE_DIVIDE(flow.sel
 FROM totals, UNNEST([
   STRUCT('Starts' AS measure, period_starts AS selected_count, compare_period_starts AS prior_count),
   STRUCT('Active cancellations' AS measure, period_cancellations AS selected_count, compare_period_cancellations AS prior_count),
-  STRUCT('Passive endings' AS measure, period_passive AS selected_count, compare_period_passive AS prior_count)
+  STRUCT('Passive endings' AS measure, period_passive AS selected_count, compare_period_passive AS prior_count),
+  STRUCT('Other balance changes' AS measure,
+    IF(missing_days = 0 AND days_in_period IS NOT NULL,
+      closing_active - opening_active - period_starts + period_cancellations + period_passive, NULL) AS selected_count,
+    CAST(NULL AS INT64) AS prior_count)
 ]) flow WITH OFFSET AS position
 ORDER BY position
