@@ -7,6 +7,7 @@
 // otherwise the column is a Metabase field filter. A Metabase filter is navigation,
 // not a permission boundary.
 import {VALID_SALES_CHANNELS, CHANNEL_NAMES} from '../foundation/questions.mjs';
+import {liveContract} from '../foundation/live.mjs';
 
 const choice = (values, fallback) => ({type: 'string/=', sectionId: 'string', required: true, default: [fallback],
   isMultiSelect: false, values_query_type: 'list', values_source_type: 'static-list', values_source_config: {values}});
@@ -36,6 +37,8 @@ function registry({store, asOf}) {
     // questions must take exactly one store. A field filter can accept several values.
     {id: 'store', name: 'Store', column: 'sm_store_id', type: 'string/=',
       ...(store ? {variable: 'text', ...text, required: true, default: [store]} : {})},
+    {id: 'live_channel', name: 'Live sales channel', variable: 'text', ...choice([['all', 'All sales channels'], ...liveContract.policy.valid_sales_channels.map(c => [c, c])], 'all')},
+    {id: 'live_compare', name: 'Live comparison', variable: 'text', ...choice([['last_week', 'Same weekday last week'], ['yesterday', 'Yesterday']], 'last_week')},
     {id: 'compare', name: 'Compare with', variable: 'text', ...choice(comparisons, 'previous')},
     {id: 'compare2', name: 'Second comparison', variable: 'text', ...choice(comparisons, 'last_year')},
     {id: 'grain', name: 'Period', variable: 'text', ...choice([['day', 'Day'], ['week', 'Week'], ['month', 'Month']], 'day')},

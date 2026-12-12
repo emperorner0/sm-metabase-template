@@ -298,3 +298,27 @@ See [SUPPORT.md](SUPPORT.md). Report security issues privately as described in
 [MIT](LICENSE).
 
 Daily backlog history starts on the first observed UTC day. Fulfillment history uses native Shopify header statuses for uncancelled, non-test orders. The current worklist also checks line eligibility. Support history uses observed open Gorgias and Richpanel tickets. A daily total stays blank if any store (or any store and help-desk pair for support) observed during the selected range is missing on that day.
+
+### Today (Live)
+
+The installer adds Today (Live) when the selected warehouse has current Live
+status and every applicable Metabase query-cache policy is disabled. Existing
+Core dashboards remain available without Live. After a confirmed disable, review
+and apply the plan to move unchanged managed Live questions and the dashboard
+to Trash. Re-enable and sync to restore them with the same IDs while they remain
+in Trash. Edited objects and manual archives are preserved. Missing status or
+unverified cache settings never trigger an archive. Live displays sales, sessions,
+account-date spend, MER, and separate sales/order pacing against settled Core.
+Amounts stay per store and currency; source status explains missing data.
+
+The installer reads `/api/session/properties`, `/api/cache` and the current
+`rpt_live_status`; it does not change global cache settings. The installing
+Metabase administrator must be able to read those settings. Unsupported or
+unreadable policies withhold the Live dashboard with an explanation. On Pro or
+Enterprise it also checks database, dashboard and question overrides. Re-run
+`plan` after changing cache policy, and keep Live uncached. Set the dashboard's
+refresh control to one minute while viewing it. The warehouse's publication
+status, not an old installed card, governs current availability.
+
+Cache API behavior is verified against Metabase v0.65.3; rehearse your deployed
+version before enabling customers. See [Metabase caching](https://www.metabase.com/docs/latest/configuring-metabase/caching).

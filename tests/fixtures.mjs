@@ -332,6 +332,14 @@ export function fakeMetabase() {
     if (kind !== 'collection') object.creator_id = store.get(actual)?.creator_id ?? user;
     if (kind === 'card') {
       object.archived ||= false;
+      if (object.archived && !previous?.archived) {
+        // Like real Metabase, archiving a card deletes its dashcards from dashboards without a dashboard revision.
+        for (const d of dashboards.values()) {
+          if (d.dashcards?.some(c => c.card_id === actual)) {
+            d.dashcards = d.dashcards.filter(c => c.card_id !== actual);
+          }
+        }
+      }
       if (object.type === 'metric' && !dimensions.has(actual)) {
         const modelId = Number(object.dataset_query.query['source-table'].replace('card__', ''));
         dimensions.set(actual, cards.get(modelId).result_metadata.map(c => ({id: `${actual}-${c.name}`, name: c.name, display_name: c.display_name, default: false})));

@@ -12,6 +12,12 @@ const result = {};
 for (const recipe of questions) {
   for (const {key} of [recipe, ...(recipe.variants || [])]) {
     const card = nodes.find(node => node.key === 'question:' + key)?.body(new Map());
+    // This fixture models a default install, which has no Live entitlement.
+    // Enabled Live readers are exercised separately in live.test.mjs.
+    if (recipe.live) {
+      if (card) throw Error('Default fixture unexpectedly enabled ' + key);
+      continue;
+    }
     if (!card) throw Error('Fixture catalog omitted ' + key);
     const query = card.dataset_query.native.query.replace(/\{\{snippet: ([^}]+)\}\}/g, (_, name) => {
       if (!snippets.has(name)) throw Error('Missing metric snippet ' + name);

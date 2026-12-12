@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "schemas": {
+    "rpt_live_orders_hourly": [
+      {
+        "name": "smcid",
+        "type": "STRING"
+      },
+      {
+        "name": "date",
+        "type": "DATE"
+      },
+      {
+        "name": "hour_start_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "local_hour",
+        "type": "DATETIME"
+      },
+      {
+        "name": "reporting_timezone",
+        "type": "STRING"
+      },
+      {
+        "name": "sm_channel",
+        "type": "STRING"
+      },
+      {
+        "name": "currency_code",
+        "type": "STRING"
+      },
+      {
+        "name": "revenue_basis",
+        "type": "STRING"
+      },
+      {
+        "name": "order_count",
+        "type": "INT64"
+      },
+      {
+        "name": "order_gross_revenue",
+        "type": "NUMERIC"
+      },
+      {
+        "name": "order_discounts",
+        "type": "NUMERIC"
+      },
+      {
+        "name": "order_gross_revenue_after_discounts",
+        "type": "NUMERIC"
+      },
+      {
+        "name": "fallback_order_count",
+        "type": "INT64"
+      },
+      {
+        "name": "last_event_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "last_received_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "last_polled_row_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "quality_state",
+        "type": "STRING"
+      }
+    ],
+    "rpt_live_sessions_hourly": [
+      {
+        "name": "smcid",
+        "type": "STRING"
+      },
+      {
+        "name": "date",
+        "type": "DATE"
+      },
+      {
+        "name": "hour_start_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "local_hour",
+        "type": "DATETIME"
+      },
+      {
+        "name": "reporting_timezone",
+        "type": "STRING"
+      },
+      {
+        "name": "website_sessions",
+        "type": "INT64"
+      },
+      {
+        "name": "sessions_source",
+        "type": "STRING"
+      },
+      {
+        "name": "last_event_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "last_received_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "quality_state",
+        "type": "STRING"
+      }
+    ],
+    "rpt_live_ad_performance_daily": [
+      {
+        "name": "smcid",
+        "type": "STRING"
+      },
+      {
+        "name": "date",
+        "type": "DATE"
+      },
+      {
+        "name": "source_system",
+        "type": "STRING"
+      },
+      {
+        "name": "ad_account_id",
+        "type": "STRING"
+      },
+      {
+        "name": "account_timezone",
+        "type": "STRING"
+      },
+      {
+        "name": "currency_code",
+        "type": "STRING"
+      },
+      {
+        "name": "ad_spend",
+        "type": "NUMERIC"
+      },
+      {
+        "name": "ad_impressions",
+        "type": "INT64"
+      },
+      {
+        "name": "ad_clicks",
+        "type": "INT64"
+      },
+      {
+        "name": "published_capture_started_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "quality_state",
+        "type": "STRING"
+      }
+    ],
+    "rpt_live_status": [
+      {
+        "name": "smcid",
+        "type": "STRING"
+      },
+      {
+        "name": "date",
+        "type": "DATE"
+      },
+      {
+        "name": "metric_family",
+        "type": "STRING"
+      },
+      {
+        "name": "source_system",
+        "type": "STRING"
+      },
+      {
+        "name": "source_account_id",
+        "type": "STRING"
+      },
+      {
+        "name": "schema_version",
+        "type": "INT64"
+      },
+      {
+        "name": "configuration_revision",
+        "type": "STRING"
+      },
+      {
+        "name": "checked_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "available_from",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "reporting_timezone",
+        "type": "STRING"
+      },
+      {
+        "name": "source_timezone",
+        "type": "STRING"
+      },
+      {
+        "name": "currency_code",
+        "type": "STRING"
+      },
+      {
+        "name": "state",
+        "type": "STRING"
+      },
+      {
+        "name": "reason",
+        "type": "STRING"
+      },
+      {
+        "name": "selected",
+        "type": "BOOL"
+      },
+      {
+        "name": "publication_version",
+        "type": "STRING"
+      },
+      {
+        "name": "published_capture_started_at",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "core_confirmed_through",
+        "type": "DATE"
+      },
+      {
+        "name": "core_readiness_checked_at",
+        "type": "TIMESTAMP"
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "name": "live_order_count",
+      "column": "order_count",
+      "family": "orders",
+      "relation": "rpt_live_orders_hourly",
+      "label": "Orders",
+      "description": "Live provisional orders. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": false
+    },
+    {
+      "name": "live_order_gross_revenue",
+      "column": "order_gross_revenue",
+      "family": "orders",
+      "relation": "rpt_live_orders_hourly",
+      "label": "Gross checkout sales",
+      "description": "Live provisional gross checkout sales. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": true
+    },
+    {
+      "name": "live_order_discounts",
+      "column": "order_discounts",
+      "family": "orders",
+      "relation": "rpt_live_orders_hourly",
+      "label": "Discounts",
+      "description": "Live provisional discounts. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": true
+    },
+    {
+      "name": "live_order_gross_revenue_after_discounts",
+      "column": "order_gross_revenue_after_discounts",
+      "family": "orders",
+      "relation": "rpt_live_orders_hourly",
+      "label": "Gross after discounts",
+      "description": "Live provisional gross after discounts. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": true
+    },
+    {
+      "name": "live_website_sessions",
+      "column": "website_sessions",
+      "family": "sessions",
+      "relation": "rpt_live_sessions_hourly",
+      "label": "Sessions",
+      "description": "Live provisional sessions. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": false
+    },
+    {
+      "name": "live_ad_spend",
+      "column": "ad_spend",
+      "family": "ads",
+      "relation": "rpt_live_ad_performance_daily",
+      "label": "Ad spend",
+      "description": "Live provisional ad spend. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": true
+    },
+    {
+      "name": "live_ad_impressions",
+      "column": "ad_impressions",
+      "family": "ads",
+      "relation": "rpt_live_ad_performance_daily",
+      "label": "Impressions",
+      "description": "Live provisional impressions. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": false
+    },
+    {
+      "name": "live_ad_clicks",
+      "column": "ad_clicks",
+      "family": "ads",
+      "relation": "rpt_live_ad_performance_daily",
+      "label": "Clicks",
+      "description": "Live provisional clicks. Store-local dates for sales/sessions; account-local report dates for ads. Unknown required sources stay NULL. Historical comparisons use settled Core.",
+      "money": false
+    }
+  ],
+  "examples": [
+    {
+      "case": "signed_discounts",
+      "gross": "100",
+      "discounts": "-10",
+      "after_discounts": "90",
+      "orders": 1
+    },
+    {
+      "case": "tax_inclusive_checkout",
+      "after_discounts": "120",
+      "revenue_basis": "shopify_checkout"
+    },
+    {
+      "case": "provisional_mer",
+      "sales": "900",
+      "spend": "100",
+      "mer": "9"
+    },
+    {
+      "case": "missing_spend",
+      "sales": "900",
+      "spend": null,
+      "mer": null
+    },
+    {
+      "case": "cross_currency",
+      "amount": "100",
+      "source_rate": "0.8",
+      "output_rate": "1.2",
+      "converted": "150"
+    }
+  ],
+  "templates": {
+    "reader_orders": "with status as (\n    select *, checked_at between timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) and timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second) as recent\n    from `${relation.status}`\n    where metric_family = 'orders'\n      \n), facts as (\n    select smcid, date,\n        \n        count(*) as fact_rows,\n        if(countif(order_count is null) = 0, sum(order_count), null) as order_count,if(countif(order_gross_revenue is null) = 0, sum(order_gross_revenue), null) as order_gross_revenue,if(countif(order_discounts is null) = 0, sum(order_discounts), null) as order_discounts,if(countif(order_gross_revenue_after_discounts is null) = 0, sum(order_gross_revenue_after_discounts), null) as order_gross_revenue_after_discounts,if(countif(fallback_order_count is null) = 0, sum(fallback_order_count), null) as fallback_order_count,\n        if(countif(quality_state != 'ready') = 0, 'ready', 'partial') as quality_state,\n        \n        max(last_event_at) as last_activity_at\n        \n    from `${relation.metrics}`\n    \n    where sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')\n      and ((array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})))\n    \n    group by 1, 2\n)\nselect status.* except(state, recent, reason),\n    if(recent, reason, 'stale_status') as reason,\n    case when not recent then 'unavailable'\n         when state = 'ready' and facts.quality_state = 'partial' then 'partial'\n         else state end as state,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.order_count end as order_count,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.order_gross_revenue end as order_gross_revenue,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.order_discounts end as order_discounts,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.order_gross_revenue_after_discounts end as order_gross_revenue_after_discounts,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.fallback_order_count end as fallback_order_count,\n    \n    \n    facts.last_activity_at,\n    \n    cast(${literal.as_of} as timestamp) as queried_at, 'live_provisional' as basis\nfrom status left join facts using (smcid, date)",
+    "reader_sessions": "with status as (\n    select *, checked_at between timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) and timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second) as recent\n    from `${relation.status}`\n    where metric_family = 'sessions'\n      and selected\n), facts as (\n    select smcid, date,\n        \n        count(*) as fact_rows,\n        if(countif(website_sessions is null) = 0, sum(website_sessions), null) as website_sessions,\n        if(countif(quality_state != 'ready') = 0, 'ready', 'partial') as quality_state,\n        \n        max(last_event_at) as last_activity_at\n        \n    from `${relation.metrics}`\n    \n    group by 1, 2\n)\nselect status.* except(state, recent, reason),\n    if(recent, reason, 'stale_status') as reason,\n    case when not recent then 'unavailable'\n         when state = 'ready' and facts.quality_state = 'partial' then 'partial'\n         else state end as state,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.website_sessions end as website_sessions,\n    \n    \n    facts.last_activity_at,\n    \n    cast(${literal.as_of} as timestamp) as queried_at, 'live_provisional' as basis\nfrom status left join facts using (smcid, date)",
+    "reader_ads": "with status as (\n    select *, checked_at between timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) and timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second) as recent\n    from `${relation.status}`\n    where metric_family = 'ads'\n      \n), facts as (\n    select smcid, date,\n        source_system, ad_account_id as source_account_id,\n        count(*) as fact_rows,\n        if(countif(ad_spend is null) = 0, sum(ad_spend), null) as ad_spend,if(countif(ad_impressions is null) = 0, sum(ad_impressions), null) as ad_impressions,if(countif(ad_clicks is null) = 0, sum(ad_clicks), null) as ad_clicks,\n        if(countif(quality_state != 'ready') = 0, 'ready', 'partial') as quality_state,\n        \n        if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as last_activity_at\n        \n    from `${relation.metrics}`\n    \n    group by 1, 2, 3, 4\n)\nselect status.* except(state, recent, reason),\n    if(recent, reason, 'stale_status') as reason,\n    case when not recent then 'unavailable'\n         when state = 'ready' and facts.quality_state = 'partial' then 'partial'\n         else state end as state,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.ad_spend end as ad_spend,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.ad_impressions end as ad_impressions,\n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         when facts.fact_rows is null and state = 'ready' then 0\n         else facts.ad_clicks end as ad_clicks,\n    \n    \n    case when not recent or state not in ('ready', 'partial', 'degraded') then null\n         else coalesce(facts.last_activity_at, status.published_capture_started_at) end as last_activity_at,\n    \n    cast(${literal.as_of} as timestamp) as queried_at, 'live_provisional' as basis\nfrom status left join facts using (smcid, date, source_system, source_account_id)",
+    "reader_summary_orders": "select smcid,\n    case ${literal.grain} when 'day' then date when 'week' then date_trunc(date, week(monday))\n        when 'month' then date_trunc(date, month) else cast(null as date) end as date,\n    reporting_timezone,\n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, max(currency_code), null) as currency_code,\n    \n    if(countif(order_count is null) = 0, sum(order_count), null) as order_count,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(order_gross_revenue is null) = 0, sum(order_gross_revenue), null), null)\n     as order_gross_revenue,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(order_discounts is null) = 0, sum(order_discounts), null), null)\n     as order_discounts,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(order_gross_revenue_after_discounts is null) = 0, sum(order_gross_revenue_after_discounts), null), null)\n     as order_gross_revenue_after_discounts,\n    \n    if(countif(fallback_order_count is null) = 0, sum(fallback_order_count), null) as fallback_order_count,\n    \n    case when countif(state = 'ready') = count(*) then 'ready'\n         when countif(state in ('ready', 'partial', 'degraded')) > 0 then 'partial'\n         when countif(state = 'disabled') = count(*) then 'disabled'\n         else 'unavailable' end as state,\n    string_agg(distinct source_system, ', ' order by source_system) as sources,\n    string_agg(distinct reason, ', ' order by reason) as reason,\n    string_agg(distinct source_timezone, ', ' order by source_timezone) as source_timezones,\n    min(checked_at) as checked_at, max(available_from) as available_from,\n    if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as published_capture_started_at,\n    max(last_activity_at) as last_activity_at, max(queried_at) as queried_at,\n    if(count(distinct basis) = 1, max(basis), 'mixed_live_and_settled') as basis\nfrom `${relation.daily}` group by 1, 2, 3",
+    "reader_summary_sessions": "select smcid,\n    case ${literal.grain} when 'day' then date when 'week' then date_trunc(date, week(monday))\n        when 'month' then date_trunc(date, month) else cast(null as date) end as date,\n    reporting_timezone,\n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, max(currency_code), null) as currency_code,\n    \n    if(countif(website_sessions is null) = 0, sum(website_sessions), null) as website_sessions,\n    \n    case when countif(state = 'ready') = count(*) then 'ready'\n         when countif(state in ('ready', 'partial', 'degraded')) > 0 then 'partial'\n         when countif(state = 'disabled') = count(*) then 'disabled'\n         else 'unavailable' end as state,\n    string_agg(distinct source_system, ', ' order by source_system) as sources,\n    string_agg(distinct reason, ', ' order by reason) as reason,\n    string_agg(distinct source_timezone, ', ' order by source_timezone) as source_timezones,\n    min(checked_at) as checked_at, max(available_from) as available_from,\n    if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as published_capture_started_at,\n    max(last_activity_at) as last_activity_at, max(queried_at) as queried_at,\n    if(count(distinct basis) = 1, max(basis), 'mixed_live_and_settled') as basis\nfrom `${relation.daily}` group by 1, 2, 3",
+    "reader_summary_ads": "select smcid,\n    case ${literal.grain} when 'day' then date when 'week' then date_trunc(date, week(monday))\n        when 'month' then date_trunc(date, month) else cast(null as date) end as date,\n    reporting_timezone,\n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, max(currency_code), null) as currency_code,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(ad_spend is null) = 0, sum(ad_spend), null), null)\n     as ad_spend,\n    \n    if(countif(ad_impressions is null) = 0, sum(ad_impressions), null) as ad_impressions,\n    \n    if(countif(ad_clicks is null) = 0, sum(ad_clicks), null) as ad_clicks,\n    \n    case when countif(state = 'ready') = count(*) then 'ready'\n         when countif(state in ('ready', 'partial', 'degraded')) > 0 then 'partial'\n         when countif(state = 'disabled') = count(*) then 'disabled'\n         else 'unavailable' end as state,\n    string_agg(distinct source_system, ', ' order by source_system) as sources,\n    string_agg(distinct reason, ', ' order by reason) as reason,\n    string_agg(distinct source_timezone, ', ' order by source_timezone) as source_timezones,\n    min(checked_at) as checked_at, max(available_from) as available_from,\n    if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as published_capture_started_at,\n    max(last_activity_at) as last_activity_at, max(queried_at) as queried_at,\n    if(count(distinct basis) = 1, max(basis), 'mixed_live_and_settled') as basis\nfrom `${relation.daily}` group by 1, 2, 3",
+    "reader_pacing_live_hourly": "with stores_base as (\n    select smcid, reporting_timezone, currency_code, state,\n        date_sub(date(cast(${literal.as_of} as timestamp), reporting_timezone), interval 0 day) as curve_date,\n        time(datetime(cast(${literal.as_of} as timestamp), reporting_timezone)) as cutoff_time\n    from `${relation.status}`\n    where metric_family = 'orders' and state != 'disabled' and date = date(cast(${literal.as_of} as timestamp), reporting_timezone)\n      and checked_at between timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) and timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)\n      \n), stores as (\n    select *,\n        cast(${literal.as_of} as timestamp) as cutoff_at\n    from stores_base\n), hours as (\n    select stores.*, hour_start_at, datetime(hour_start_at, reporting_timezone) as local_hour\n    from stores cross join unnest(generate_timestamp_array(\n        timestamp(curve_date, reporting_timezone),\n        timestamp_sub(timestamp(date_add(curve_date, interval 1 day), reporting_timezone), interval 1 second),\n        interval 1 hour)) as hour_start_at\n    where hour_start_at <= cutoff_at\n), facts as (\n    select orders.smcid as smcid,\n        orders.hour_start_at as hour_start_at,\n        if(countif(order_count is null) = 0, sum(order_count), null) as order_count,\n        if(countif(order_gross_revenue_after_discounts is null) = 0, sum(order_gross_revenue_after_discounts), null) as order_gross_revenue_after_discounts,\n        count(*) as fact_rows\n    from `${relation.orders}` orders inner join stores on orders.smcid = stores.smcid\n    where \n      orders.date = curve_date and orders.hour_start_at <= cast(${literal.as_of} as timestamp)\n      and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')\n      \n      and ((array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})))\n    group by 1, 2\n), buckets as (\n    select hours.smcid, curve_date as date, hours.hour_start_at, local_hour, reporting_timezone, currency_code,\n        \n        \n        case when state not in ('ready', 'partial', 'degraded') then null\n             when fact_rows is null and state = 'ready' then 0 else facts.order_count end as order_count,\n        \n        \n        case when state not in ('ready', 'partial', 'degraded') then null\n             when fact_rows is null and state = 'ready' then 0 else facts.order_gross_revenue_after_discounts end as order_gross_revenue_after_discounts\n        \n    from hours left join facts using(smcid, hour_start_at)\n)\nselect *,\n    if(countif(order_count is null) over cumulative = 0, sum(order_count) over cumulative, null) as cumulative_order_count,\n    if(countif(order_gross_revenue_after_discounts is null) over cumulative = 0,\n       sum(order_gross_revenue_after_discounts) over cumulative, null) as cumulative_sales,\n    'live_provisional' as basis, cast(${literal.as_of} as timestamp) as queried_at\nfrom buckets\nwindow cumulative as (partition by smcid order by hour_start_at rows between unbounded preceding and current row)",
+    "reader_pacing_core_hourly": "with stores_base as (\n    select smcid, reporting_timezone, currency_code, state,\n        date_sub(date(cast(${literal.as_of} as timestamp), reporting_timezone), interval ${literal.days_ago} day) as curve_date,\n        time(datetime(cast(${literal.as_of} as timestamp), reporting_timezone)) as cutoff_time\n    from `${relation.status}`\n    where metric_family = 'orders' and state != 'disabled' and date = date(cast(${literal.as_of} as timestamp), reporting_timezone)\n      and checked_at between timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) and timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)\n      \n      and core_readiness_checked_at between timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) and timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)\n      and core_confirmed_through >= date_sub(date(cast(${literal.as_of} as timestamp), reporting_timezone), interval ${literal.days_ago} day)\n      \n), stores as (\n    select *,\n        \n        if(time(datetime(timestamp(datetime(curve_date, cutoff_time), reporting_timezone), reporting_timezone)) = cutoff_time,\n           timestamp(datetime(curve_date, cutoff_time), reporting_timezone),\n           timestamp_sub(timestamp_trunc(timestamp(datetime(curve_date, cutoff_time), reporting_timezone), hour, reporting_timezone), interval 1 microsecond))\n         as cutoff_at\n    from stores_base\n), hours as (\n    select stores.*, hour_start_at, datetime(hour_start_at, reporting_timezone) as local_hour\n    from stores cross join unnest(generate_timestamp_array(\n        timestamp(curve_date, reporting_timezone),\n        timestamp_sub(timestamp(date_add(curve_date, interval 1 day), reporting_timezone), interval 1 second),\n        interval 1 hour)) as hour_start_at\n    where hour_start_at <= cutoff_at\n), facts as (\n    select orders.sm_store_id as smcid,\n        timestamp_trunc(order_processed_at, hour, stores.reporting_timezone) as hour_start_at,\n        COUNT(sm_order_key) as order_count,\n        SUM(order_net_revenue_before_refunds) as order_gross_revenue_after_discounts,\n        count(*) as fact_rows\n    from `${relation.orders}` orders inner join stores on orders.sm_store_id = stores.smcid\n    where \n      order_processed_at_local_datetime >= datetime_sub(datetime(cast(${literal.as_of} as timestamp)), interval (${literal.days_ago}) + 2 day)\n      and order_processed_at_local_datetime < datetime_add(datetime(cast(${literal.as_of} as timestamp)), interval 2 day)\n      and date(order_processed_at_local_datetime) = curve_date\n      and order_processed_at <= cutoff_at\n      and (is_order_sm_valid)\n      \n      and ((array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})))\n    group by 1, 2\n), buckets as (\n    select hours.smcid, curve_date as date, hours.hour_start_at, local_hour, reporting_timezone, currency_code,\n        \n        coalesce(facts.order_count, 0) as order_count,\n        \n        coalesce(facts.order_gross_revenue_after_discounts, 0) as order_gross_revenue_after_discounts\n        \n    from hours left join facts using(smcid, hour_start_at)\n)\nselect *,\n    if(countif(order_count is null) over cumulative = 0, sum(order_count) over cumulative, null) as cumulative_order_count,\n    if(countif(order_gross_revenue_after_discounts is null) over cumulative = 0,\n       sum(order_gross_revenue_after_discounts) over cumulative, null) as cumulative_sales,\n    'settled_core' as basis, cast(${literal.as_of} as timestamp) as queried_at\nfrom buckets\nwindow cumulative as (partition by smcid order by hour_start_at rows between unbounded preceding and current row)",
+    "reader_recent_orders": "with live as (\n    \nselect smcid,\n    case 'day' when 'day' then date when 'week' then date_trunc(date, week(monday))\n        when 'month' then date_trunc(date, month) else cast(null as date) end as date,\n    reporting_timezone,\n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, max(currency_code), null) as currency_code,\n    \n    if(countif(order_count is null) = 0, sum(order_count), null) as order_count,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(order_gross_revenue is null) = 0, sum(order_gross_revenue), null), null)\n     as order_gross_revenue,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(order_discounts is null) = 0, sum(order_discounts), null), null)\n     as order_discounts,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(order_gross_revenue_after_discounts is null) = 0, sum(order_gross_revenue_after_discounts), null), null)\n     as order_gross_revenue_after_discounts,\n    \n    if(countif(fallback_order_count is null) = 0, sum(fallback_order_count), null) as fallback_order_count,\n    \n    case when countif(state = 'ready') = count(*) then 'ready'\n         when countif(state in ('ready', 'partial', 'degraded')) > 0 then 'partial'\n         when countif(state = 'disabled') = count(*) then 'disabled'\n         else 'unavailable' end as state,\n    string_agg(distinct source_system, ', ' order by source_system) as sources,\n    string_agg(distinct reason, ', ' order by reason) as reason,\n    string_agg(distinct source_timezone, ', ' order by source_timezone) as source_timezones,\n    min(checked_at) as checked_at, max(available_from) as available_from,\n    if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as published_capture_started_at,\n    max(last_activity_at) as last_activity_at, max(queried_at) as queried_at,\n    if(count(distinct basis) = 1, max(basis), 'mixed_live_and_settled') as basis\nfrom `${relation.daily}` group by 1, 2, 3\n), readiness as (\n    select smcid, date,\n        countif(state = 'disabled') = 0\n        and countif(checked_at is null or checked_at < timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) or checked_at > timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)) = 0\n        and countif(core_readiness_checked_at is null or core_readiness_checked_at < timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) or core_readiness_checked_at > timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)) = 0\n        and countif(core_confirmed_through is null or core_confirmed_through < date) = 0 as confirmed\n    from `${relation.status}` where metric_family = 'orders'\n      \n    group by 1, 2\n), chosen as (\n    select live.*, coalesce(confirmed, false) and live.date < date(cast(${literal.as_of} as timestamp), reporting_timezone) as use_core\n    from live left join readiness using(smcid,date)\n), core as (\n    select sm_store_id as smcid, date, count(*) as fact_rows,\n    SUM(order_count) as order_count,SUM(order_gross_revenue) as order_gross_revenue,SUM(order_discounts) as order_discounts,SUM(order_gross_revenue_after_discounts) as order_gross_revenue_after_discounts\n    from `${relation.core}` core_source\n    where core_source.date between date_sub(date(cast(${literal.as_of} as timestamp)), interval 7 day) and date_add(date(cast(${literal.as_of} as timestamp)), interval 1 day)\n      and (sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')) and ((array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})))\n      and exists (select 1 from chosen where use_core and chosen.smcid = core_source.sm_store_id and chosen.date = core_source.date)\n    group by 1, 2\n)\nselect chosen.smcid, chosen.date, chosen.reporting_timezone, chosen.currency_code,\n    \n    \n    if(use_core, coalesce(core.order_count, 0), chosen.order_count) as order_count,\n    \n    \n    \n    if(use_core, coalesce(core.order_gross_revenue, 0), chosen.order_gross_revenue) as order_gross_revenue,\n    \n    \n    \n    if(use_core, coalesce(core.order_discounts, 0), chosen.order_discounts) as order_discounts,\n    \n    \n    \n    if(use_core, coalesce(core.order_gross_revenue_after_discounts, 0), chosen.order_gross_revenue_after_discounts) as order_gross_revenue_after_discounts,\n    \n    \n    if(use_core, cast(null as int64), fallback_order_count) as fallback_order_count,\n    if(use_core, 'ready', state) as state, if(use_core, null, reason) as reason,\n    if(use_core, 'core', sources) as source_system,\n    if(use_core, chosen.reporting_timezone, source_timezones) as source_timezone,\n    checked_at, available_from,\n    if(use_core, cast(null as timestamp), published_capture_started_at) as published_capture_started_at,\n    if(use_core, cast(null as timestamp), last_activity_at) as last_activity_at,\n    queried_at, if(use_core, 'settled_core', basis) as basis\nfrom chosen left join core using(smcid,date)",
+    "reader_recent_sessions": "with live as (\n    \nselect smcid,\n    case 'day' when 'day' then date when 'week' then date_trunc(date, week(monday))\n        when 'month' then date_trunc(date, month) else cast(null as date) end as date,\n    reporting_timezone,\n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, max(currency_code), null) as currency_code,\n    \n    if(countif(website_sessions is null) = 0, sum(website_sessions), null) as website_sessions,\n    \n    case when countif(state = 'ready') = count(*) then 'ready'\n         when countif(state in ('ready', 'partial', 'degraded')) > 0 then 'partial'\n         when countif(state = 'disabled') = count(*) then 'disabled'\n         else 'unavailable' end as state,\n    string_agg(distinct source_system, ', ' order by source_system) as sources,\n    string_agg(distinct reason, ', ' order by reason) as reason,\n    string_agg(distinct source_timezone, ', ' order by source_timezone) as source_timezones,\n    min(checked_at) as checked_at, max(available_from) as available_from,\n    if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as published_capture_started_at,\n    max(last_activity_at) as last_activity_at, max(queried_at) as queried_at,\n    if(count(distinct basis) = 1, max(basis), 'mixed_live_and_settled') as basis\nfrom `${relation.daily}` group by 1, 2, 3\n), readiness as (\n    select smcid, date,\n        countif(state = 'disabled') = 0\n        and countif(checked_at is null or checked_at < timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) or checked_at > timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)) = 0\n        and countif(core_readiness_checked_at is null or core_readiness_checked_at < timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) or core_readiness_checked_at > timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)) = 0\n        and countif(core_confirmed_through is null or core_confirmed_through < date) = 0 as confirmed\n    from `${relation.status}` where metric_family = 'sessions'\n      and selected\n    group by 1, 2\n), chosen as (\n    select live.*, coalesce(confirmed, false) and live.date < date(cast(${literal.as_of} as timestamp), reporting_timezone) as use_core\n    from live left join readiness using(smcid,date)\n), core as (\n    select sm_store_id as smcid, date, count(*) as fact_rows,\n    SUM(website_sessions) as website_sessions\n    from `${relation.core}` core_source\n    where core_source.date between date_sub(date(cast(${literal.as_of} as timestamp)), interval 7 day) and date_add(date(cast(${literal.as_of} as timestamp)), interval 1 day)\n      and (true) \n      and exists (select 1 from chosen where use_core and chosen.smcid = core_source.sm_store_id and chosen.date = core_source.date)\n    group by 1, 2\n)\nselect chosen.smcid, chosen.date, chosen.reporting_timezone, chosen.currency_code,\n    \n    \n    if(use_core, coalesce(core.website_sessions, 0), chosen.website_sessions) as website_sessions,\n    \n    \n    \n    if(use_core, 'ready', state) as state, if(use_core, null, reason) as reason,\n    if(use_core, 'core', sources) as source_system,\n    if(use_core, chosen.reporting_timezone, source_timezones) as source_timezone,\n    checked_at, available_from,\n    if(use_core, cast(null as timestamp), published_capture_started_at) as published_capture_started_at,\n    if(use_core, cast(null as timestamp), last_activity_at) as last_activity_at,\n    queried_at, if(use_core, 'settled_core', basis) as basis\nfrom chosen left join core using(smcid,date)",
+    "reader_recent_ads": "with live as (\n    \nselect smcid,\n    case 'day' when 'day' then date when 'week' then date_trunc(date, week(monday))\n        when 'month' then date_trunc(date, month) else cast(null as date) end as date,\n    reporting_timezone,\n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, max(currency_code), null) as currency_code,\n    \n    \n    if(countif(currency_code is null) = 0 and count(distinct currency_code) = 1, if(countif(ad_spend is null) = 0, sum(ad_spend), null), null)\n     as ad_spend,\n    \n    if(countif(ad_impressions is null) = 0, sum(ad_impressions), null) as ad_impressions,\n    \n    if(countif(ad_clicks is null) = 0, sum(ad_clicks), null) as ad_clicks,\n    \n    case when countif(state = 'ready') = count(*) then 'ready'\n         when countif(state in ('ready', 'partial', 'degraded')) > 0 then 'partial'\n         when countif(state = 'disabled') = count(*) then 'disabled'\n         else 'unavailable' end as state,\n    string_agg(distinct source_system, ', ' order by source_system) as sources,\n    string_agg(distinct reason, ', ' order by reason) as reason,\n    string_agg(distinct source_timezone, ', ' order by source_timezone) as source_timezones,\n    min(checked_at) as checked_at, max(available_from) as available_from,\n    if(countif(published_capture_started_at is null) = 0, min(published_capture_started_at), null) as published_capture_started_at,\n    max(last_activity_at) as last_activity_at, max(queried_at) as queried_at,\n    if(count(distinct basis) = 1, max(basis), 'mixed_live_and_settled') as basis\nfrom `${relation.daily}` group by 1, 2, 3\n), readiness as (\n    select smcid, date,\n        countif(state = 'disabled') = 0\n        and countif(checked_at is null or checked_at < timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) or checked_at > timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)) = 0\n        and countif(core_readiness_checked_at is null or core_readiness_checked_at < timestamp_sub(cast(${literal.as_of} as timestamp), interval 600 second) or core_readiness_checked_at > timestamp_add(cast(${literal.as_of} as timestamp), interval 60 second)) = 0\n        and countif(core_confirmed_through is null or core_confirmed_through < date) = 0 as confirmed\n    from `${relation.status}` where metric_family = 'ads'\n      \n    group by 1, 2\n), chosen as (\n    select live.*, coalesce(confirmed, false) and live.date < date(cast(${literal.as_of} as timestamp), reporting_timezone) as use_core\n    from live left join readiness using(smcid,date)\n), core as (\n    select sm_store_id as smcid, date, count(*) as fact_rows,\n    SUM(ad_spend) as ad_spend,SUM(ad_impressions) as ad_impressions,SUM(ad_clicks) as ad_clicks\n    from `${relation.core}` core_source\n    where core_source.date between date_sub(date(cast(${literal.as_of} as timestamp)), interval 7 day) and date_add(date(cast(${literal.as_of} as timestamp)), interval 1 day)\n      and (true) \n      and exists (select 1 from chosen where use_core and chosen.smcid = core_source.sm_store_id and chosen.date = core_source.date)\n    group by 1, 2\n)\nselect chosen.smcid, chosen.date, chosen.reporting_timezone, chosen.currency_code,\n    \n    \n    if(use_core, if(core.fact_rows is null, 0, core.ad_spend), chosen.ad_spend) as ad_spend,\n    \n    \n    \n    if(use_core, if(core.fact_rows is null, 0, core.ad_impressions), chosen.ad_impressions) as ad_impressions,\n    \n    \n    \n    if(use_core, if(core.fact_rows is null, 0, core.ad_clicks), chosen.ad_clicks) as ad_clicks,\n    \n    \n    \n    if(use_core, 'ready', state) as state, if(use_core, null, reason) as reason,\n    if(use_core, 'core', sources) as source_system,\n    if(use_core, chosen.reporting_timezone, source_timezones) as source_timezone,\n    checked_at, available_from,\n    if(use_core, cast(null as timestamp), published_capture_started_at) as published_capture_started_at,\n    if(use_core, cast(null as timestamp), last_activity_at) as last_activity_at,\n    queried_at, if(use_core, 'settled_core', basis) as basis\nfrom chosen left join core using(smcid,date)",
+    "reader_today_ads": "with latest as (\n    select *, date = date(queried_at, source_timezone) as current_report\n    from `${relation.daily}`\n    qualify row_number() over (\n        partition by smcid, source_system, source_account_id order by date desc\n    ) = 1\n)\nselect * except(date, current_report, state, reason, ad_spend, ad_impressions, ad_clicks, last_activity_at),\n    date(queried_at, reporting_timezone) as date,\n    date as account_date,\n    if(current_report or state = 'disabled', state, 'unavailable') as state,\n    if(current_report or source_timezone is null or state = 'disabled', reason, 'stale_status') as reason,\n    if(current_report, ad_spend, null) as ad_spend,\n    if(current_report, ad_impressions, null) as ad_impressions,\n    if(current_report, ad_clicks, null) as ad_clicks,\n    if(current_report, last_activity_at, null) as last_activity_at\nfrom latest",
+    "reader_mer": "with sales as (\n    select smcid, date, currency_code, reporting_timezone,\n        order_gross_revenue_after_discounts as sales, state\n    from `${relation.sales}`\n), ads as (\n    select smcid, date, count(*) as accounts,\n        if(countif(ad_spend is null) = 0, sum(ad_spend), null) as spend,\n        countif(state != 'ready') as not_ready,\n        countif(currency_code is null) as unknown_currency,\n        count(distinct currency_code) as currencies, max(currency_code) as currency_code,\n        countif(source_timezone is null) as unknown_timezone,\n        count(distinct source_timezone) as timezones, max(source_timezone) as source_timezone,\n        if(countif(last_activity_at is null) = 0, min(last_activity_at), null) as published_capture_started_at\n    from `${relation.ads}` group by 1, 2\n)\nselect sales.smcid, sales.date, sales.currency_code,\n    case when sales.state = 'ready' and ads.not_ready = 0 and ads.spend > 0\n         and ads.unknown_currency = 0 and ads.currencies = 1 and sales.currency_code = ads.currency_code\n         and ads.unknown_timezone = 0 and ads.timezones = 1 and sales.reporting_timezone = ads.source_timezone\n         then safe_divide(sales.sales, ads.spend) end as provisional_mer,\n    ads.published_capture_started_at\nfrom sales left join ads using (smcid, date)"
+  },
+  "policy": {
+    "valid_sales_channels": [
+      "online_dtc",
+      "amazon",
+      "retail",
+      "wholesale",
+      "tiktok_shop",
+      "walmart.com",
+      "target.com",
+      "ebay",
+      "etsy",
+      "shopify_marketplace_connect_unknown_marketplace"
+    ],
+    "cache_seconds": 60
+  },
+  "digest": "bce5585afb95c014a66a2e21054a06b93ff3865b9f66e3aea8909f23727c72d4"
+}

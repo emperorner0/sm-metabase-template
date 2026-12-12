@@ -1,4 +1,4 @@
-import {digest, definitionSource, stamp, cardContent, recordIds} from './ownership.mjs';
+import {marker, digest, definitionSource, stamp, cardContent, dashboardMeta, recordIds} from './ownership.mjs';
 import {snapshot, makePlan, contentOf, collectionDefinition, mappings, newestRevision, readObject} from './snapshot.mjs';
 
 async function curate(api, id, names) {
@@ -48,7 +48,10 @@ export async function applyPlan(api, definition, options, reviewed, {notify = ()
     const existing = state.owned.get(node.key);
     if (existing) {
       const live = await readObject(api, node.kind, existing.id);
-      if (live.archived || digest(contentOf(live)) !== decision.before) throw new Error(`Content changed during apply: ${node.key}. Stopped before overwriting it.`);
+      if (Boolean(live.archived) !== (decision.action === 'restore') || live.description !== existing.description || digest(contentOf(live)) !== decision.before) throw new Error(`Content changed during apply: ${node.key}. Stopped before overwriting it.`);
+    }
+    if (decision.action === 'restore') {
+      await api('PUT', `/api/${node.kind}/${existing.id}`, {archived: false, collection_id: state.collectionId});
     }
     const body = node.body(ids);
     const source = definitionSource(node, body);
@@ -92,6 +95,25 @@ export async function applyPlan(api, definition, options, reviewed, {notify = ()
     }
     ids.set(node.key, object.id);
     notify(`${decision.action}: ${node.key}`);
+  }
+  for (const decision of fresh.actions.filter(a => a.action === 'archive')) {
+    const {key, kind, id} = decision;
+    const object = await readObject(api, kind, id);
+    if (object.archived || object.description !== state.owned.get(key).description || digest(contentOf(object)) !== decision.before)
+      throw new Error(`Content changed during apply: ${key}. Stopped before archiving it.`);
+    const saved = {...marker(object.description), liveHome: state.collectionId};
+    if (kind === 'dashboard') {
+      const revision = await newestRevision(api, id);
+      if (revision !== null) saved.revision = revision;
+      saved.liveMeta = digest(dashboardMeta(object));
+    }
+    // Persist the archive marker before archiving so Metabase versions that ignore description alongside archived:true keep liveHome.
+    await api('PUT', `/api/${kind}/${id}`, {description: stamp(object.description, saved)});
+    await api('PUT', `/api/${kind}/${id}`, {archived: true});
+    const archived = await readObject(api, kind, id);
+    if (!archived.archived || marker(archived.description)?.liveHome !== state.collectionId)
+      throw new Error(`Could not verify archive of ${key}. Re-plan before continuing.`);
+    notify(`archive: ${key}`);
   }
   return {ids: Object.fromEntries(ids), conflicts: fresh.actions.filter(a => ['conflict', 'blocked'].includes(a.action)),
     retained: fresh.retained, omitted: definition.unavailable, unsupportedMetrics: definition.unsupported?.length || 0,

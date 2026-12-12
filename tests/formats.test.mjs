@@ -55,9 +55,10 @@ test('metric cards carry the catalog\'s unit under the column Metabase names', (
   assert.deepEqual(card(definition, 'metric:order_count_summary').visualization_settings, {});
 });
 
-test('every native output is a catalog metric, a declared unit or a dimension, and formats from it', () => {
+test('every Core native output is a catalog metric, a declared unit or a dimension, and formats from it', () => {
   const types = new Set(['STRING', 'BYTES', 'INT64', 'FLOAT64', 'NUMERIC', 'BIGNUMERIC', 'DATE', 'DATETIME', 'TIMESTAMP', 'BOOL']);
-  for (const recipe of recipes) {
+  // Live reader outputs and precision come from live-data-v1, checked in live.test.mjs.
+  for (const recipe of recipes.filter(recipe => !recipe.live)) {
     const aliases = outputAliases(sql[recipe.key]).filter(a => !types.has(a));
     const classified = a => !!recipe.metrics?.[a] || a in outputFormats || outputDimensions.includes(a) ||
       (/^compare2?_/.test(a) && classified(a.replace(/^compare2?_/, '')));
@@ -122,10 +123,11 @@ test('subscription amounts retain the row currency in a workspace reporting in a
   }
 });
 
-test('every sample result column uses the reporting currency only for reporting-denominated money', () => {
+test('every Core sample result column uses the reporting currency only for reporting-denominated money', () => {
   const catalog = compiled();
   const definition = define(catalog, 'EUR');
-  for (const recipe of recipes) {
+  // Live reader outputs and precision come from live-data-v1, checked in live.test.mjs.
+  for (const recipe of recipes.filter(recipe => !recipe.live)) {
     const body = card(definition, 'question:' + recipe.key);
     for (const column of Object.keys(sampleRows[recipe.key][0] ?? emptyTypes[recipe.key])) {
       const unit = outputFormat(recipe, column, catalog.metrics);

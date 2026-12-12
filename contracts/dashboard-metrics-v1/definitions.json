@@ -72,6 +72,20 @@
       "value_format": "currency"
     },
     {
+      "metric_name": "order_net_revenue_before_refunds",
+      "metric_label": "Order Net Revenue Before Refunds",
+      "metric_description": "Gross revenue minus discounts, before refunds (also called demand revenue), by order date. Valid orders only: valid sales channels, excluding voided, cancelled, uncollectible, draft and refunded payment statuses, fraud/declined cancellations, and $0 orders when Exclude $0 Orders is enabled. order_gross_revenue_after_discounts_summary is the sales-report equivalent.",
+      "metric_type": "simple",
+      "calculation": "SUM(order_net_revenue_before_refunds) WHERE [filter applied]",
+      "has_filter": true,
+      "filter_condition": "is_order_sm_valid",
+      "dependent_metrics": null,
+      "underlying_model": "obt_orders",
+      "metric_time_expression": "date(coalesce(order_processed_at_local_datetime, order_created_at_local_datetime))",
+      "metric_time_grains": "day, week, month, quarter, year",
+      "value_format": "currency"
+    },
+    {
       "metric_name": "order_net_revenue_summary",
       "metric_label": "Net Revenue (Executive Summary)",
       "metric_description": "Net revenue on the sales-report basis: sales on the order date and refunds on the day each was processed, so a refund never changes an earlier day (Shopify's Net sales basis). Covers the valid sales channels, including Shopify orders later cancelled or fully refunded. Leaves out cancelled Amazon orders, pending Amazon orders on stores set to exclude them, and, when Exclude $0 Orders is on, Shopify orders that net to $0.",

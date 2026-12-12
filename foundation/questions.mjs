@@ -1,3 +1,4 @@
+import {liveQuestions} from './live.mjs';
 // The SourceMedium foundation: every question, the dashboards that hold them, and how
 // their columns display. This file and foundation/sql/ are the parts to edit when you
 // change what the template installs; docs/customize.md walks through it.
@@ -52,6 +53,10 @@ const SHIPPING = {[ORDERS]: ['order_shipping_country_code', 'order_shipping_stat
  * table its questions read, published or not, so every such table needs an entry here.
  */
 export const SOURCES = {
+  rpt_live_status: ["Live availability", "Live add-on"],
+  rpt_live_orders_hourly: ["Live sales", "Shopify"],
+  rpt_live_sessions_hourly: ["Live sessions", "GA4 or Elevar"],
+  rpt_live_ad_performance_daily: ["Live spend", "your ad platforms"],
   [SUMMARY]: ['Commerce summary', 'your store'], [ADS]: ['Paid marketing', 'your ad platforms'],
   [ASSETS]: ['Creative assets', 'your ad platforms'], dim_stores: ['Store details', 'your store'],
   [ORDERS]: ['Orders', 'your store'], [ORDER_LINES]: ['Order items', 'your store'], [COHORTS]: ['Retention', 'your store'],
@@ -261,6 +266,7 @@ const queueAgeChart = (label, ageLabel) => ({
  *   the source is not published there; everything else keeps Metabase's "No results".
  */
 export const questions = [
+  ...liveQuestions,
   {key: 'kpis', dateAlias: 'selected_calendar.date', name: 'Net revenue', table: SUMMARY, date: 'date', display: 'smartscalar', settings: scalar('net_revenue'),
     description: 'Selected dates against Compare with and Second comparison. Published summary measures; use one currency and consistent source calendars.',
     metrics: {...summaryMetrics, sessions: 'website_sessions_summary'},
@@ -817,6 +823,11 @@ const start = (key, row, col, size_y) => {
  */
 function baseDashboards() {
   return [
+    {key: 'dashboard:live', label: 'Today (Live)', name: 'SourceMedium Today (Live)',
+      description: 'Live · provisional. Store-local today, with settled historical sales through the same local time. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
+      tabs: [], cards: [layout('live_orders', 0, 0, 24, 5), layout('live_sessions', 5, 0, 12, 5),
+        layout('live_ads', 5, 12, 12, 5), layout('live_mer', 10, 0, 24, 4),
+        layout('live_pacing', 14, 0, 12, 9), layout('live_pacing_history', 14, 12, 12, 9), layout('live_pacing_orders', 23, 0, 12, 9), layout('live_pacing_history_orders', 23, 12, 12, 9), layout('live_status', 32, 0, 24, 7)]},
     {key: 'dashboard:summary', name: 'SourceMedium executive summary',
       description: 'Summary-system KPIs, every sales channel by default, against Compare with and Second comparison. Use one reporting currency and consistent calendars. Shared SQL snippets and visual-builder metrics use the same catalog definitions.',
       tabs: ['Overview', 'Business review'], cards: [
@@ -936,7 +947,7 @@ function baseDashboards() {
 // dictionary documents it in; the Data dashboard's card lists every table any dashboard reads.
 const reportLayouts = baseDashboards();
 const availability = questions.find(question => question.key === 'module_availability');
-const reportInputs = new Map(questions.filter(question => !question.literal && !question.metadata)
+const reportInputs = new Map(questions.filter(question => !question.literal && !question.metadata && !question.live)
   .flatMap(question => [question, ...(question.variants || [])].map(card => ['question:' + card.key, question])));
 const experimentalTables = new Set(questions.filter(question => question.experimental).map(question => question.table));
 const quoted = text => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
@@ -952,6 +963,7 @@ function coverageSql(tables) {
 const tablesOf = inputs => [...new Set(inputs.flatMap(question => [question.table, ...Object.keys(question.requires || {})]))];
 availability.sql = coverageSql(tablesOf(reportLayouts.flatMap(report => report.cards).map(card => reportInputs.get(card.key)).filter(Boolean)));
 for (const report of reportLayouts) {
+  if (report.key === "dashboard:live") continue;
   const coverageCards = [];
   const tabs = report.tabs.length ? report.tabs.map((label, index) => ({label, tab: index})) : [{label: report.label, tab: null}];
   for (const {label, tab} of tabs) {

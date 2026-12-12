@@ -141,6 +141,10 @@ export function definitions(catalog, tables, sql, options) {
   // limitation to report, just nothing to compare.
   const shown = item => !(item.several && options.singleStore);
   for (const question of questions.filter(shown)) {
+    if (question.live && options.live?.ready !== true) {
+      unavailable.push({name: question.name, reason: options.live?.reason ?? 'Live entitlement and cache policy have not been verified.'});
+      continue;
+    }
     const dataset = question.metadata ? options.metadataDataset : question.experimental ? options.experimentalDataset : options.dataset;
     if (!dataset) { unavailable.push({name: question.name, reason: 'Source table is not published in this warehouse.'}); continue; }
     const table = tables.find(t => t.schema === dataset && t.name === question.table && t.active !== false);

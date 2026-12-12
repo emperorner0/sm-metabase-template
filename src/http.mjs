@@ -1,3 +1,4 @@
+import {marker, scopeFor} from './ownership.mjs';
 import {missingSource} from './foundation.mjs';
 
 const MAX_RESPONSE_BYTES = 256 * 1024 * 1024;
@@ -149,5 +150,61 @@ export async function readWarehouse(api, database, metadataDataset) {
       dictionary: dictionary.map(row => ({...row, columns: JSON.parse(row.columns)}))};
   } catch {
     throw new Error('The data dictionary returned invalid column metadata. No content was changed.');
+  }
+}
+
+// Live is outside the Core dictionary. Re-read status and supported Metabase cache
+// policy on both plan and apply. Never change a customer's global cache settings.
+async function appliesToLive(api, model, policies, options) {
+  const overrides = policies.filter(p => p.strategy?.type !== 'nocache');
+  if (!overrides.length) return false;
+  if (model === 'root' || overrides.some(p => !Number.isSafeInteger(p.model_id) || p.model_id <= 0)) return true;
+  const ids = new Set(overrides.map(p => p.model_id));
+  if (model === 'database') return ids.has(options.database);
+  const kind = model === 'question' ? 'card' : 'dashboard';
+  const relevant = key => kind === 'card' ? key.startsWith('question:live_') :
+    ['dashboard:live', 'dashboard:foundation'].includes(key);
+  if (Object.entries(options.ownership?.objects ?? {}).some(([key, o]) => relevant(key) && ids.has(o.id))) return true;
+  const scope = scopeFor(options);
+  for (const suffix of ['', '?f=archived']) {
+    const result = await api('GET', '/api/' + kind + suffix);
+    const objects = Array.isArray(result) ? result : result.data;
+    if (!Array.isArray(objects) || result.total > objects.length) return true;
+    for (const object of objects) {
+      if (!ids.has(object.id)) continue;
+      const saved = marker(object.description);
+      if (saved?.scope === scope && relevant(saved.key)) return true;
+    }
+  }
+  return false;
+}
+
+export async function readLiveCapability(api, tables, options) {
+  const {database, dataset, store} = options;
+  if (!tables.some(t => t.schema === dataset && t.name === 'rpt_live_status' && t.active !== false))
+    return {ready: false, reason: 'Live is not published or synced in this warehouse.'};
+  try {
+    const properties = await api('GET', '/api/session/properties');
+    const models = properties.version?.tag?.startsWith('v0.') ? ['root'] : ['root', 'database', 'dashboard', 'question'];
+    for (const model of models) {
+      const policies = await api('GET', '/api/cache?model=' + model);
+      if (!Array.isArray(policies.data) || policies.total > policies.data.length ||
+          (model === 'root' && properties?.['enable-query-caching'] === true && !policies.data.some(p => p.strategy?.type === 'nocache')) ||
+          await appliesToLive(api, model, policies.data, options))
+        return {ready: false, reason: 'Live requires verified uncached Metabase reads. Disable caching or review the Live cache policy before installing these cards.'};
+    }
+    const rows = await metadataRows(api, database,
+      `SELECT COUNTIF(state != 'disabled'
+         AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
+         AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) > 0 AS enabled,
+         COUNT(*) > 0 AND COUNTIF(state = 'disabled'
+           AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) = COUNT(*) AS disabled
+       FROM \`${identifier(dataset)}.rpt_live_status\`
+       WHERE TRUE ${store ? 'AND smcid = ' + JSON.stringify(store) : ''}`, 'Live availability');
+    if (rows[0]?.disabled === true && rows[0].enabled === false)
+      return {ready: false, disabled: true, reason: 'Live is disabled in this scope.'};
+    return rows[0]?.enabled === true ? {ready: true} : {ready: false, reason: 'Live has no currently enabled, checked stores in this scope.'};
+  } catch {
+    return {ready: false, reason: 'Live status or Metabase cache policy could not be verified. Existing Core dashboards are unaffected.'};
   }
 }

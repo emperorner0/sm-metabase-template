@@ -7,6 +7,7 @@ import {applyPlan} from '../src/apply.mjs';
 import {marker, stamp, prose, digest, dashboardContent} from '../src/ownership.mjs';
 import {rows, tables, options, fakeMetabase, documented, foundationTables, paidRows} from './fixtures.mjs';
 import {dashboards, presets, questions} from '../foundation/questions.mjs';
+import {liveQuestions} from '../foundation/live.mjs';
 
 const sql = foundationSql();
 const define = (data = rows) => ({...definitions(compileCatalog(data, tables, options.dataset, documented(tables)), tables, sql, options), unsupported: []});
@@ -177,13 +178,14 @@ test('comparison numbers use their own value for the empty state and preserve sh
 test('the full foundation reuses questions and maps only each question\'s actual filters', async () => {
   const m = fakeMetabase();
   const definition = full();
-  assert.deepEqual(definition.unavailable, []);
+  assert.deepEqual(definition.unavailable.map(item => item.name),
+    [...liveQuestions.map(question => question.name), 'SourceMedium Today (Live)']);
   const installed = await applyPlan(m.api, definition, options, await plan(m.api, definition));
   const dashboard = m.dashboards.get(installed.ids['dashboard:foundation']);
   // The commerce tabs follow the summary, so they show in the tab bar at desktop width.
   assert.deepEqual(dashboard.tabs.map(t => t.name), ['Overview', 'Business review', 'Subscriptions', 'Fulfillment', 'Inventory', 'Customer service',
     'Attribution', 'Performance tables', 'All stores', 'Paid marketing', 'Creatives', 'Products', 'Retention', 'Geography', 'Orders', 'Data']);
-  const placed = dashboards().filter(d => d.combined !== false).flatMap(d => d.cards).length;
+  const placed = dashboards().filter(d => d.combined !== false && d.key !== 'dashboard:live').flatMap(d => d.cards).length;
   assert.equal(dashboard.dashcards.length, placed);
   assert.equal(new Set(dashboard.dashcards.map(c => c.card_id)).size, placed);
   for (const placement of dashboard.dashcards) {

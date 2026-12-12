@@ -105,6 +105,12 @@ export function dashboardContent(dashboard, {stored = false} = {}) {
     dashcards: stored ? dashcards : dashcards.sort(byPlacement)};
 }
 
+// Writable dashboard metadata that survives card archival (which strips dashcards) and Trash (which changes collection_id).
+export function dashboardMeta(dashboard) {
+  const {dashcards: _dashcards, collection_id: _collection, ...meta} = dashboardContent(dashboard);
+  return meta;
+}
+
 // The readings an install made before cards were ordered may have recorded: Metabase's
 // order then, which was creation order right after a write, or storage order.
 export const recordedDashboardContents = dashboard => [dashboardContent(dashboard, {stored: true}),
