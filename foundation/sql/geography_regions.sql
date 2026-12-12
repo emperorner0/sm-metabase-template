@@ -26,7 +26,8 @@ SELECT
   selection.net_revenue - comparison.net_revenue AS net_revenue_difference,
   SAFE_DIVIDE(selection.net_revenue, selection.orders) AS net_revenue_per_order,
   comparison.net_revenue AS compare_net_revenue,
-  SAFE_DIVIDE(selection.net_revenue, comparison.net_revenue) - 1 AS net_revenue_change
+-- @include net_revenue_change
+  AS net_revenue_change
 FROM regions selection
 LEFT JOIN regions comparison
   ON comparison.position = 2 AND comparison.country = selection.country AND comparison.region = selection.region

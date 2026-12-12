@@ -15,6 +15,7 @@ const text = {type: 'string/=', sectionId: 'string', isMultiSelect: false};
 const list = values => ({...text, values_query_type: 'list', values_source_type: 'static-list', values_source_config: {values}});
 // The open-record age bands foundation/sql/include/age_band.sql names, youngest first.
 export const AGE_BANDS = ['Under 1 day', '1–2 days', '2–3 days', '3–7 days', '7–30 days', '30–90 days', '90+ days', 'Age unknown'];
+const waiting = list(AGE_BANDS.map(band => [band, band]));
 // Last year, the Second comparison's default, matches the weekday for one day and the
 // calendar otherwise (foundation/sql/include/periods.sql); the next two are explicit.
 const comparisons = [['previous', 'Previous period'], ['last_year', 'Last year'], ['year', 'Same period last year'],
@@ -90,7 +91,8 @@ function registry({store, asOf}) {
     {id: 'fulfillment_search', name: 'Find an open order', variable: 'text', ...text},
     {id: 'fulfillment_status', name: 'Fulfillment status', variable: 'text',
       ...list([['Unfulfilled', 'Unfulfilled'], ['Partially fulfilled', 'Partially fulfilled']])},
-    {id: 'waiting', name: 'Waiting', variable: 'text', ...list(AGE_BANDS.map(band => [band, band]))},
+    {id: 'waiting', name: 'Waiting', variable: 'text', ...waiting},
+    {id: 'ticket_waiting', name: 'Ticket age', variable: 'text', ...waiting},
     {id: 'ticket_search', name: 'Find a ticket', variable: 'text', ...text},
     {id: 'ticket_priority', name: 'Priority', variable: 'text', ...text},
     {id: 'ticket_team', name: 'Team', variable: 'text', ...text},

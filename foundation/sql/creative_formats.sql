@@ -26,10 +26,10 @@ SELECT
   selection.creative_format,
   selection.ad_spend,
   selection.platform_roas,
-  SAFE_DIVIDE(selection.platform_roas, comparison.platform_roas) - 1 AS platform_roas_change,
+  IF(comparison.platform_roas > 0, SAFE_DIVIDE(selection.platform_roas, comparison.platform_roas) - 1, NULL) AS platform_roas_change,
   SAFE_DIVIDE(selection.ad_spend, SUM(selection.ad_spend) OVER ()) AS share_of_spend,
   selection.creatives,
-  SAFE_DIVIDE(selection.ad_spend, comparison.ad_spend) - 1 AS ad_spend_change,
+  IF(comparison.ad_spend > 0, SAFE_DIVIDE(selection.ad_spend, comparison.ad_spend) - 1, NULL) AS ad_spend_change,
   selection.click_through_rate,
   comparison.ad_spend AS compare_ad_spend,
   comparison.platform_roas AS compare_platform_roas

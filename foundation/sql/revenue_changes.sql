@@ -19,7 +19,8 @@ SELECT
   selection.net_revenue,
   comparison.net_revenue AS compare_net_revenue,
   selection.net_revenue - comparison.net_revenue AS net_revenue_difference,
-  SAFE_DIVIDE(selection.net_revenue, comparison.net_revenue) - 1 AS net_revenue_change
+-- @include net_revenue_change
+  AS net_revenue_change
 FROM daily selection
 JOIN daily comparison ON comparison.position = 2 AND comparison.day_index = selection.day_index
 WHERE selection.position = 1

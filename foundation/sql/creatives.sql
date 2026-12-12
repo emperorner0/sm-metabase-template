@@ -61,8 +61,8 @@ compared AS (
 )
 SELECT
   creative_title, ad_spend, platform_roas,
-  SAFE_DIVIDE(ad_spend, compare_ad_spend) - 1 AS ad_spend_change,
-  SAFE_DIVIDE(platform_roas, compare_platform_roas) - 1 AS platform_roas_change,
+  IF(compare_ad_spend > 0, SAFE_DIVIDE(ad_spend, compare_ad_spend) - 1, NULL) AS ad_spend_change,
+  IF(compare_platform_roas > 0, SAFE_DIVIDE(platform_roas, compare_platform_roas) - 1, NULL) AS platform_roas_change,
   platform_conversions, image_url, ad_platform, creative_format, first_spend,
   compare_ad_spend, compare_platform_roas, impressions, clicks, click_through_rate,
   cost_per_platform_conversion, platform_revenue,

@@ -161,8 +161,10 @@ const locations = [...states.map(row => ({country: 'US', ...row})), ...countries
 const changes = dates.map((date,i) => ({date, comparison_date: new Date(Date.parse(date) - 28*86400000).toISOString().slice(0,10),
   net_revenue: currentDays[i].net_revenue, compare_net_revenue: previousDays[i].net_revenue,
   net_revenue_difference: cents(currentDays[i].net_revenue - previousDays[i].net_revenue), net_revenue_change: currentDays[i].net_revenue / previousDays[i].net_revenue - 1}));
-const purchaseTypes = breakdown(['New purchases', 'Repeat purchases'], measures.net_revenue, previous.net_revenue, [.6,.4]);
-const purchaseOrders = [businessTotal.new_orders, businessTotal.repeat_orders];
+const purchaseTypes = breakdown(['New-customer orders', 'Repeat-customer orders'], measures.net_revenue, previous.net_revenue, [.6,.4]);
+// The two classified groups exhaust this fixture. SQL still emits the residual row.
+purchaseTypes.push({name: 'Unclassified balance', value: 0, compare_value: 0, value_difference: 0});
+const purchaseOrders = [businessTotal.new_orders, businessTotal.repeat_orders, 0];
 const deductionLines = total => [cents(total*1.12), -cents(total*.08), cents(total - cents(total*1.12) + cents(total*.08)), total];
 const deductions = deductionLines(measures.net_revenue), previousDeductions = deductionLines(previous.net_revenue);
 const comparison = ['Selected period', 'Previous 28 days', 'Same period last year'].map((period, i) => ({period, start_date: ['2026-10-01','2026-09-03','2025-10-01'][i],
@@ -510,7 +512,7 @@ export const rows = {
   deductions: ['Gross revenue','Discounts','Refunds','Net revenue'].map((measure,i) => ({measure, amount: deductions[i],
     compare_amount: previousDeductions[i], amount_difference: cents(deductions[i]-previousDeductions[i])})),
   purchase_mix: purchaseTypes.map((r,i) => ({purchase_type: r.name, net_revenue: r.value, summary_orders: purchaseOrders[i],
-    net_revenue_per_order: r.value / purchaseOrders[i], compare_net_revenue: r.compare_value, net_revenue_difference: r.value_difference})), business,
+    net_revenue_per_order: purchaseOrders[i] ? r.value / purchaseOrders[i] : null, compare_net_revenue: r.compare_value, net_revenue_difference: r.value_difference})), business,
   store_context: stores.map((store_name, i) => ({store_id: 'store-' + (i + 1), store_name, store_currency: 'USD', time_zone: 'America/New_York', latest_date: dates.at(-1)})),
   stores: stores.map((store_name, i) => {
     const share = i ? .4 : .6;
@@ -527,8 +529,10 @@ export const rows = {
       platform_revenue: row.platform_revenue, platform_roas: row.platform_revenue / row.ad_spend,
       platform_revenue_per_conversion: row.platform_revenue / row.platform_conversions, cost_per_platform_conversion: row.ad_spend / row.platform_conversions};
   }),
-  creative_coverage:[{ad_platform:'All platforms',linked_share:creative.ad_spend/measures.ad_spend,
-    unlinked_spend:cents(measures.ad_spend-creative.ad_spend),ad_spend:measures.ad_spend}],
+  creative_coverage: [{ad_platform: 'All platforms', ad_spend: measures.ad_spend}, ...platformRows].map(({ad_platform, ad_spend}, i) => {
+    const linked = i ? summarizeDelivery(creativeRows.filter(row => row.ad_platform === ad_platform)) : creative;
+    return {ad_platform, linked_share: linked.ad_spend / ad_spend, unlinked_spend: cents(ad_spend - linked.ad_spend), ad_spend};
+  }),
   paid_channel: platformRows,
   paid_campaign: campaigns,
   paid_movement: [...new Set(campaigns.map(row => row.review))].map(review => {

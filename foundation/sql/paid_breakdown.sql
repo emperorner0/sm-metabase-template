@@ -30,7 +30,7 @@ SELECT
   SAFE_DIVIDE(selection.ad_spend, SUM(selection.ad_spend) OVER ()) AS share_of_spend,
   comparison.ad_spend AS compare_ad_spend,
   selection.ad_spend - comparison.ad_spend AS ad_spend_difference,
-  SAFE_DIVIDE(selection.ad_spend, comparison.ad_spend) - 1 AS ad_spend_change
+  IF(comparison.ad_spend > 0, SAFE_DIVIDE(selection.ad_spend, comparison.ad_spend) - 1, NULL) AS ad_spend_change
 FROM spend selection
 LEFT JOIN spend comparison ON comparison.position = 2 AND comparison.breakdown_key = selection.breakdown_key
 WHERE selection.position = 1

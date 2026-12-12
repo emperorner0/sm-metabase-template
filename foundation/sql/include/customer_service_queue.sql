@@ -20,7 +20,7 @@ FROM open_tickets
 WHERE TRUE
   [[AND (
 -- @include age_band
-  ) = {{waiting}}]]
+  ) = {{ticket_waiting}}]]
   [[AND priority = {{ticket_priority}}]] [[AND team = {{ticket_team}}]] [[AND channel = {{ticket_channel}}]]
   [[AND (ticket_id = TRIM({{ticket_search}})
     OR STRPOS(LOWER(IFNULL(ticket_subject, '')), LOWER(TRIM({{ticket_search}}))) > 0)]]

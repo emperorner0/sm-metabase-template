@@ -51,7 +51,7 @@ SELECT
   SAFE_DIVIDE(measures.repeat_revenue, measures.net_revenue) AS repeat_share_of_revenue,
   measures.days_with_rows,
   measures.net_revenue - prior.net_revenue AS net_revenue_difference,
-  SAFE_DIVIDE(measures.net_revenue, prior.net_revenue) - 1 AS net_revenue_change
+  IF(prior.net_revenue > 0, SAFE_DIVIDE(measures.net_revenue, prior.net_revenue) - 1, NULL) AS net_revenue_change
 FROM measures
 LEFT JOIN measures prior
   ON prior.period_start = CASE {{grain}} WHEN 'week' THEN DATE_SUB(measures.period_start, INTERVAL 7 DAY)

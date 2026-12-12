@@ -91,8 +91,10 @@ class InstalledSql(unittest.TestCase):
           ALTER TABLE tenant_sm_transformed_v2.dim_stores ADD COLUMN store_currency_code VARCHAR;
           INSERT INTO tenant_sm_transformed_v2.dim_stores (sm_store_id,store_currency_code) VALUES ('one','USD'),('two','USD')
         """)
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily
+            (sm_store_id,date,sm_channel,order_net_revenue) VALUES ('stale','2020-10-12','online_dtc',30)""")
         stores=query(self.db, "stores")
-        self.assertEqual([(row["store_id"],row["net_revenue"]) for row in stores],[("two",None),("one",120)])
+        self.assertEqual([(row["store_id"],row["net_revenue"]) for row in stores],[("two",None),("stale",30),("one",120)])
 
     def test_contribution_requires_a_baseline_but_allows_a_new_channel(self):
         [off] = query(self.db, "contributions", compare="'off'")
@@ -105,6 +107,51 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual(new["net_revenue_difference"],120)
         self.db.execute("DELETE FROM tenant_sm_transformed_v2.rpt_executive_summary_daily WHERE date=DATE '2020-10-10'")
         self.assertIsNone(query(self.db,"contributions")[0]["net_revenue_difference"])
+
+    def test_store_coverage_is_independent_for_each_baseline(self):
+        fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
+        self.db.execute(f"""INSERT INTO {fact} (sm_store_id,date,sm_channel,order_net_revenue,order_count,ad_spend)
+            VALUES ('two','2020-10-13','online_dtc',100,10,20), ('two','2019-10-12','online_dtc',50,5,10)""")
+        selected, previous, year = query(self.db, "comparison")
+        self.assertEqual((selected["period_net_revenue"], previous["period_net_revenue"]), (220,80))
+        self.assertIn("store coverage", previous["period"])
+        for key in ("net_revenue_difference", "net_revenue_change", "volume_effect", "value_effect",
+                    "summary_orders_change", "ad_spend_change", "mer_change"):
+            self.assertIsNone(previous[key], key)
+        self.assertEqual(year["net_revenue_difference"], -70)
+        self.assertEqual(year["volume_effect"] + year["value_effect"], -70)
+        self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
+        self.db.execute(f"UPDATE {fact} SET date = '2020-10-10' WHERE sm_store_id='two' AND date='2020-10-13'")
+        self.assertIsNone(query(self.db, "comparison")[1]["net_revenue_difference"])
+        self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
+
+    def test_unknown_store_cannot_offset_a_missing_store(self):
+        # One unidentified row must not make a store absent from the baseline look matched.
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily
+            (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
+            VALUES ('two','2020-10-12','online_dtc',50,2,10), (NULL,'2020-10-13','online_dtc',30,1,5)""")
+        selected, previous, _ = query(self.db, "comparison")
+        self.assertEqual(selected["period_net_revenue"], 200)
+        self.assertIsNone(previous["net_revenue_difference"])
+        self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
+
+    def test_nonpositive_revenue_baselines_keep_amounts_without_growth_rates(self):
+        fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
+        for prior in (-5, 0):
+            self.db.execute(f"UPDATE {fact} SET order_net_revenue = IF(date='2020-10-13', -10, {prior})")
+            daily = query(self.db, "business")[1]
+            previous = query(self.db, "comparison")[1]
+            self.assertEqual(daily["net_revenue_difference"], -10 - prior)
+            self.assertEqual(previous["net_revenue_difference"], -10)
+            self.assertIsNone(daily["net_revenue_change"])
+            self.assertIsNone(previous["net_revenue_change"])
+            self.assertIsNone(previous["mer_change"])
+
+    def test_nonpositive_spend_keeps_credits_without_growth_rates(self):
+        self.db.execute("UPDATE tenant_sm_transformed_v2.rpt_executive_summary_daily SET ad_spend = -5")
+        selected, previous, _ = query(self.db, "comparison")
+        self.assertEqual((selected["period_ad_spend"], previous["period_ad_spend"]), (-10, -5))
+        self.assertIsNone(previous["ad_spend_change"])
 
     def test_total_first_then_newest(self):
         rows = query(self.db, "business")
@@ -163,8 +210,8 @@ class InstalledSql(unittest.TestCase):
     def test_periods_use_the_requested_dates_and_end_one_in_progress_on_the_latest_published_day(self):
         # A filter with rows on fewer days, or a requested day without rows, keeps the requested period;
         # only a period still in progress ends on the source's latest published day for the selected stores.
-        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily (date, sm_channel, order_net_revenue, order_count, ad_spend)
-                           VALUES (DATE '2020-10-12', 'wholesale', 50, 1, 0)""")
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
+                           VALUES ('one', DATE '2020-10-12', 'wholesale', 50, 1, 0)""")
         def periods(clock=None, **filters):
             day = lambda value: None if value is None else str(value)[:10]
             return [(r["period"], day(r["start_date"]), day(r["end_date"]), r["period_net_revenue"])
@@ -256,6 +303,11 @@ class InstalledSql(unittest.TestCase):
         coverage=query(self.db,"creative_coverage")[0]
         self.assertEqual((coverage["linked_share"],coverage["unlinked_spend"]),(.25,30))
 
+        self.db.execute("UPDATE tenant_sm_transformed_v2.rpt_ad_performance_daily SET source_system='google_ads' WHERE ad_creative_id IS NULL")
+        self.assertEqual([(r["ad_platform"], r["linked_share"]) for r in query(self.db, "creative_coverage")],
+                         [("All platforms", .25), ("Google", 0), ("Meta", 1)])
+        self.db.execute("UPDATE tenant_sm_transformed_v2.rpt_ad_performance_daily SET source_system='meta_ads'")
+
         # A credit in the baseline is not positive delivery, even with reported revenue.
         self.db.execute("UPDATE tenant_sm_transformed_v2.rpt_ad_performance_daily SET ad_spend=-5 WHERE date='2020-10-10'")
         for row in query(self.db, "paid_campaign"):
@@ -308,13 +360,15 @@ class InstalledSql(unittest.TestCase):
         row, = query(self.db, "creative_totals", campaign="ad_campaign_id = 'selected'")
         self.assertEqual((row["creatives"], row["new_creatives"]), (1, 1))
 
-    def test_a_creative_counts_once_in_its_latest_format(self):
+    def create_creative_delivery(self):
         # One Meta creative under both platform keys, with a null row, a video row, and a newer whitespace-only
         # row that must not shadow the video format, plus an all-whitespace creative that resolves to (none).
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.rpt_ad_performance_daily AS
           SELECT day::date AS date, platform AS source_system, format AS ad_creative_format, creative AS ad_creative_id,
-            'campaign' AS ad_campaign_id, spend AS ad_spend, 0 AS ad_platform_reported_revenue,
+            'campaign' AS ad_campaign_id, 'Campaign' AS ad_campaign_name,
+            'Prospecting' AS ad_campaign_type, 'Search' AS ad_campaign_tactic,
+            spend AS ad_spend, 0 AS ad_platform_reported_revenue,
             0 AS ad_platform_reported_conversions, 10 AS ad_clicks, 100 AS ad_impressions,
             NULL::varchar AS ad_creative_title, creative AS ad_creative_name, NULL::varchar AS ad_creative_body,
             NULL::varchar AS ad_creative_call_to_action_type, 'http://cdn.example/a.png' AS ad_creative_image_url,
@@ -325,6 +379,29 @@ class InstalledSql(unittest.TestCase):
                        ('2020-10-13', 'meta_ads', 'image', 'still', 10),
                        ('2020-10-13', 'meta_ads', '   ', 'blank', 5)) f(day, platform, format, creative, spend)
         """)
+
+    def test_ad_changes_keep_amounts_but_require_positive_baselines_for_percentages(self):
+        self.create_creative_delivery()
+        fact = "tenant_sm_transformed_v2.rpt_ad_performance_daily"
+        self.db.execute(f"""INSERT INTO {fact}
+            SELECT * REPLACE (DATE '2020-10-10' AS date, 5 AS ad_spend, 10 AS ad_platform_reported_revenue)
+            FROM {fact} WHERE ad_creative_id = 'still'""")
+        for prior in (5, -5):
+            self.db.execute(f"UPDATE {fact} SET ad_spend = {prior} WHERE date='2020-10-10'")
+            creative, = query(self.db, "creatives", creative_sort="'spend'", min_spend="0",
+                              min_conversions="0", creative_format="'Image'")
+            image = next(row for row in query(self.db, "creative_formats") if row["creative_format"] == "Image")
+            for row in (creative, image):
+                self.assertEqual((row["ad_spend"], row["compare_ad_spend"], row["compare_platform_roas"]), (10, prior, 10 / prior))
+                self.assertEqual(row["ad_spend_change"], 1 if prior > 0 else None)
+                self.assertEqual(row["platform_roas_change"], -1 if prior > 0 else None)
+            campaigns = query(self.db, "paid_breakdown", breakdown="'campaign'")
+            campaign, = [row for row in campaigns if row["compare_ad_spend"] is not None]
+            self.assertEqual(campaign["ad_spend_difference"], 75 - prior)
+            self.assertEqual(campaign["ad_spend_change"], 14 if prior > 0 else None)
+
+    def test_a_creative_counts_once_in_its_latest_format(self):
+        self.create_creative_delivery()
         formats = query(self.db, "creative_formats")
         self.assertEqual([(r["creative_format"], r["ad_spend"], r["creatives"]) for r in formats],
                          [("Video", 100, 1), ("Image", 10, 1), ("(none)", 5, 1)])
@@ -436,7 +513,10 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([r["product_title"] for r in rank("'gainers'")], ["Daily blend"])
         self.assertEqual(len(rank("'current'")),2)
         self.assertEqual(rank("'decliners'"), [])
+        no_baseline = query(self.db, "product_explorer", product_group="'product'", product_rank="'net_revenue'", compare="'off'")
+        self.assertEqual({r["period_presence"] for r in no_baseline}, {"Selected period"})
         everything = explore()
+        self.assertEqual([r["period_presence"] for r in everything], ["Both periods", "Selected period only", "Selected period only"])
         self.assertEqual([r["product_title"] for r in everything], ["Daily blend", "Evening tea", "Morning blend"])
         self.assertEqual([(r["selected_display"], r["prior_display"], r["change_display"]) for r in everything], [
             ("$100.00", "$80.00", "$20.00"), ("$50.00", None, None), ("$30.00", None, None)])
@@ -898,6 +978,8 @@ class InstalledSql(unittest.TestCase):
           FROM range(130) AS t(i)
         """)
         rows = lambda **filters: query(self.db, "customer_service", **filters)
+        self.assertEqual({r["ticket_id"] for r in rows(ticket_waiting="'Under 1 day'")},
+                         {str(5000 + i) for i in range(24)})
         oldest = rows()
         self.assertEqual((len(oldest), oldest[0]["ticket_id"]), (100, "5129"))
         by_id = {r["ticket_id"]: r for r in rows(ticket_search="' 5000 '")}

@@ -79,6 +79,10 @@ test('every native output is a catalog metric, a declared unit or a dimension, a
   }
   const definition = define(compiled());
   const kpis = card(definition, 'question:kpis');
+  const trend = card(definition, 'question:trend');
+  for (const field of ['sku', 'period_presence', 'campaign_count', 'last_elapsed_month'])
+    assert.equal(setting(trend, field), undefined, field + ' should not rewrite unrelated cards');
+  assert.equal(setting(card(definition, 'question:product'), 'period_presence').column_title, 'Observed in');
   assert.deepEqual(setting(kpis, 'net_revenue'), {column_title: 'Net revenue', decimals: 2});
   assert.deepEqual(setting(kpis, 'mer'), {column_title: 'MER', decimals: 2});
   assert.deepEqual(setting(kpis, 'summary_orders'), {column_title: 'Orders'});

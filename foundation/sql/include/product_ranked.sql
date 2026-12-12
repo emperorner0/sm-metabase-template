@@ -37,7 +37,7 @@ ranked AS (
     COALESCE(selection.variant_title, comparison.variant_title) AS variant_title,
     CASE WHEN selection.product_key IS NULL THEN 'Comparison only'
       WHEN comparison.product_key IS NOT NULL THEN 'Both periods'
-      WHEN EXISTS (SELECT 1 FROM periods WHERE position = 2) THEN 'Selected period only'
+      WHEN flags.can_compare THEN 'Selected period only'
       ELSE 'Selected period' END AS period_presence,
     CASE {{product_rank}}
       WHEN 'units' THEN selection.units
@@ -62,6 +62,7 @@ ranked AS (
     ARRAY_CONCAT(IFNULL(selection.skus, []), IFNULL(comparison.skus, [])) AS skus
   FROM (SELECT * FROM lines WHERE position = 1) selection
   FULL JOIN (SELECT * FROM lines WHERE position = 2) comparison USING (product_key)
+  CROSS JOIN (SELECT COUNTIF(position = 2) > 0 AS can_compare FROM periods) flags
 ),
 shared AS (
   SELECT *, value - compare_value AS value_difference,

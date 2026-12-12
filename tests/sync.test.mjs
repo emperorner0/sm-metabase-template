@@ -673,6 +673,12 @@ test('section filters show on their cards, and a filter other tabs read stays in
     const placement = dashboard.dashcards.find(c => c.card_id === installed.ids[`question:${questionKey}`]);
     return [...(placement.inline_parameters ?? [])].sort();
   };
+  for (const key of ['fulfillment', 'customer_service']) {
+    const age = key === 'fulfillment' ? 'waiting' : 'ticket_waiting';
+    for (const dashboard of ['dashboard:' + key, 'dashboard:foundation']) {
+      assert.deepEqual(inline(dashboard, key).filter(id => id.endsWith('waiting')), [age]);
+    }
+  }
   assert.deepEqual(inline('dashboard:summary', 'trend'), ['trend_values']);
   assert.deepEqual(inline('dashboard:summary', 'business'), ['grain']);
   assert.deepEqual(inline('dashboard:paid', 'paid_trend'), ['grain', 'paid_metric']);
