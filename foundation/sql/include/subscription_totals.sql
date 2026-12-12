@@ -31,23 +31,23 @@ period_days AS (
   GROUP BY selected.start_date, selected.end_date, bounds.days_in_period
 ), selected_stores AS (
   SELECT sm_store_id, COUNT(DISTINCT date) AS days_with_rows FROM selected_rows GROUP BY sm_store_id
-), opening AS (
-  SELECT SUM(subscriptions_active) AS opening_active
-  FROM `DATASET.rpt_subscriptions_performance_daily` JOIN selected_stores USING (sm_store_id) CROSS JOIN period_totals
-  WHERE UNIX_DATE(date) = UNIX_DATE(start_date) - 1
-  HAVING COUNT(DISTINCT IF(subscriptions_active IS NOT NULL, sm_store_id, NULL)) = (SELECT COUNT(*) FROM selected_stores)
 ), previous_by_store AS (
-  SELECT sm_store_id, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS active_ends,
+  -- Opening stock only needs the preceding calendar day. The comparison
+  -- needs complete daily coverage for both periods, for the same stores.
+  SELECT sm_store_id, MAX(IF(UNIX_DATE(date) = UNIX_DATE(start_date) - 1, subscriptions_active, NULL)) AS opening_active,
+    days_with_rows = days_in_period AND COUNT(DISTINCT date) = days_in_period AS comparable,
+    SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS active_ends,
     SUM(subscriptions_cancelled_passive) AS passive_ends
   FROM `DATASET.rpt_subscriptions_performance_daily` JOIN selected_stores USING (sm_store_id) CROSS JOIN period_totals
-  WHERE days_with_rows = days_in_period
-    AND UNIX_DATE(date) >= UNIX_DATE(start_date) - days_in_period AND date < start_date
-  GROUP BY sm_store_id, days_in_period HAVING COUNT(DISTINCT date) = days_in_period
+  WHERE UNIX_DATE(date) >= UNIX_DATE(start_date) - COALESCE(days_in_period, 1) AND date < start_date
+  GROUP BY sm_store_id, days_with_rows, days_in_period
 ), previous AS (
-  SELECT SUM(starts) AS compare_period_starts, SUM(active_ends) AS compare_period_cancellations,
-    SUM(passive_ends) AS compare_period_passive
+  SELECT IF(COUNT(opening_active) = COUNT(*), SUM(opening_active), NULL) AS opening_active,
+    IF(LOGICAL_AND(comparable), SUM(starts), NULL) AS compare_period_starts,
+    IF(LOGICAL_AND(comparable), SUM(active_ends), NULL) AS compare_period_cancellations,
+    IF(LOGICAL_AND(comparable), SUM(passive_ends), NULL) AS compare_period_passive
   FROM previous_by_store
   HAVING COUNT(*) = (SELECT COUNT(*) FROM selected_stores)
 )
-SELECT period_totals.end_date, period_totals.* EXCEPT (end_date), opening.opening_active, previous.*
-FROM period_totals LEFT JOIN opening ON TRUE LEFT JOIN previous ON TRUE
+SELECT period_totals.end_date, period_totals.* EXCEPT (end_date), previous.*
+FROM period_totals LEFT JOIN previous ON TRUE

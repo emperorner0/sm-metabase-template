@@ -586,6 +586,23 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual(flow_rows[0]["prior_dates"], "2020-10-10 – 2020-10-11")
         self.assertIsNone(flow_rows[-1]["change_rate"])
 
+    def test_opening_uses_prior_day_closes_for_exactly_the_stores_in_the_period(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_subscriptions_performance_daily AS
+          SELECT sm_store_id, day::date AS date, active AS subscriptions_active, starts AS subscriptions_new,
+            0 AS subscriptions_cancelled, 0 AS subscriptions_cancelled_passive FROM (VALUES
+            ('a','2020-10-11',100,10), ('a','2020-10-12',90,0), ('a','2020-10-13',90,0),
+            ('b','2020-10-10',20,0), ('b','2020-10-12',20,0), ('b','2020-10-13',20,0),
+            ('other','2020-10-11',50,0)) t(sm_store_id, day, active, starts)
+        """)
+        [single] = query(self.db, "subscription_movement", store="sm_store_id='a'")
+        self.assertEqual((single["opening_active"], single["closing_active"], single["period_starts"]), (100, 90, 0))
+        self.assertIsNone(single["compare_period_starts"])
+        self.assertIsNone(query(self.db, "subscription_movement")[0]["opening_active"])
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_subscriptions_performance_daily
+                           VALUES ('b', DATE '2020-10-11', 20, 0, 0, 0)""")
+        self.assertEqual(query(self.db, "subscription_movement")[0]["opening_active"], 120)
+
     def test_subscription_totals_name_missing_store_days_across_the_requested_period(self):
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.rpt_subscriptions_performance_daily AS
