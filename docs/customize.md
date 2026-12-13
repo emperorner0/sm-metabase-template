@@ -25,6 +25,10 @@ Edit `foundation/sql/<key>.sql`. Keep the rules the checks enforce:
   reads. A filter without a default goes inside `[[AND ...]]`, which Metabase
   drops when it is empty. A dashboard shows the filters its cards take, so
   adding `{{grain}}` to a question adds the Period filter to its dashboards.
+- Wrap summary order measures in `IF(@valid_sales_channel, order_count, 0)`,
+  substituting the order measure you need. The installer expands the predicate
+  from `VALID_SALES_CHANNELS` in `foundation/questions.mjs`. Spend, sessions
+  and clicks count every row.
 - SQL several questions share lives in `foundation/sql/include/`; a line
   `-- @include periods` stands for `include/periods.sql`. The `periods`
   include turns a `selected` CTE (`start_date`, `end_date`, `has_gaps`) into the comparison

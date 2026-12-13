@@ -8,20 +8,20 @@ measures AS (
     ANY_VALUE(selected.start_date) AS first_date,
     ANY_VALUE(selected.end_date) AS last_date,
     COUNT(DISTINCT date) AS days_with_rows,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_net_revenue, 0)) AS net_revenue,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_count, 0)) AS summary_orders,
-    SAFE_DIVIDE(SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_net_revenue, 0)), SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_count, 0))) AS net_revenue_per_summary_order,
+    SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net_revenue,
+    SUM(IF(@valid_sales_channel, order_count, 0)) AS summary_orders,
+    SAFE_DIVIDE(SUM(IF(@valid_sales_channel, order_net_revenue, 0)), SUM(IF(@valid_sales_channel, order_count, 0))) AS net_revenue_per_summary_order,
     SUM(ad_spend) AS ad_spend,
-    SAFE_DIVIDE(SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_net_revenue, 0)), SUM(ad_spend)) AS mer,
+    SAFE_DIVIDE(SUM(IF(@valid_sales_channel, order_net_revenue, 0)), SUM(ad_spend)) AS mer,
     SUM(website_sessions) AS sessions,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_gross_revenue, 0)) AS gross_revenue,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_discounts, 0)) AS discounts,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_gross_revenue_after_discounts, 0)) AS demand_before_returns,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_refunds, 0)) AS refunds,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), new_customer_order_net_revenue, 0)) AS new_revenue,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), new_customer_order_count, 0)) AS new_orders,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), repeat_customer_order_net_revenue, 0)) AS repeat_revenue,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), repeat_customer_order_count, 0)) AS repeat_orders
+    SUM(IF(@valid_sales_channel, order_gross_revenue, 0)) AS gross_revenue,
+    SUM(IF(@valid_sales_channel, order_discounts, 0)) AS discounts,
+    SUM(IF(@valid_sales_channel, order_gross_revenue_after_discounts, 0)) AS demand_before_returns,
+    SUM(IF(@valid_sales_channel, order_refunds, 0)) AS refunds,
+    SUM(IF(@valid_sales_channel, new_customer_order_net_revenue, 0)) AS new_revenue,
+    SUM(IF(@valid_sales_channel, new_customer_order_count, 0)) AS new_orders,
+    SUM(IF(@valid_sales_channel, repeat_customer_order_net_revenue, 0)) AS repeat_revenue,
+    SUM(IF(@valid_sales_channel, repeat_customer_order_count, 0)) AS repeat_orders
   -- The Date filter stays a constant predicate on the rows, so BigQuery prunes partitions.
   FROM (SELECT * FROM `DATASET.rpt_executive_summary_daily` WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]) selected_calendar CROSS JOIN selected
   WHERE {{date}}
