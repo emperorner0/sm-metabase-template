@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {client, identifier, metabaseUrl, readStoreRoster, readWarehouse, readLiveCapability} from '../src/http.mjs';
 import {compileCatalog} from '../src/catalog.mjs';
-import {definitions, experimentalDataset, foundationSql} from '../src/foundation.mjs';
+import {definitions, foundationSql} from '../src/foundation.mjs';
 import {formattingFor} from '../src/formats.mjs';
 import {snapshot, makePlan} from '../src/snapshot.mjs';
 import {applyPlan} from '../src/apply.mjs';
@@ -80,8 +80,7 @@ export async function main(argv = process.argv.slice(2)) {
   // Re-read the roster on apply so changes to the store scope, currency or time zone invalidate a stale plan.
   const {stores, timeZone, reportingCurrency, unchecked} = await readStoreRoster(api, warehouse.tables, parsed);
   const live = await readLiveCapability(api, warehouse.tables, parsed);
-  const options = {...parsed, live, singleStore: stores === 1, timeZone, reportingCurrency,
-    experimentalDataset: experimentalDataset(warehouse.dictionary)};
+  const options = {...parsed, live, singleStore: stores === 1, timeZone, reportingCurrency};
   const catalog = compileCatalog(warehouse.rows, warehouse.tables, options.dataset, warehouse.dictionary);
   const formatting = {...formattingFor(catalog), reportingCurrency};
   const built = definitions(catalog, warehouse.tables, sql, options);

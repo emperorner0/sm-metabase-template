@@ -33,6 +33,9 @@ function registry({store, asOf}) {
     // No default: every sales channel, as in the App Starter and SourceMedium's AI tools.
     // Summary order measures still count only the valid sales channels.
     {id: 'channel', name: 'Channel', column: 'sm_channel', type: 'string/='},
+    {id:'journey_cohort', name:'Online purchase cohort', variable:'text', ...choice(['First purchase','Repeat other','Repeat recurring','Unknown','All online'].map(value=>[value,value]),'First purchase')},
+    {id:'journey_example',name:'Example order',variable:'text',...text},
+    {id:'journey_channel',name:'Path endpoint',variable:'text',...text},
     {id: 'ad_platform', name: 'Ad platform', column: 'source_system', type: 'string/='},
     // --store permits mixed-currency warehouses, so both dashboards and standalone
     // questions must take exactly one store. A field filter can accept several values.

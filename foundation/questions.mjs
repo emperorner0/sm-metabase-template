@@ -63,6 +63,7 @@ export const SOURCES = {
   [ASSETS]: ['Creative assets', 'your ad platforms'], dim_stores: ['Store details', 'your store'],
   [ORDERS]: ['Orders', 'your store'], [ORDER_LINES]: ['Order items', 'your store'], [COHORTS]: ['Retention', 'your store'],
   fct_order_attribution_signals: ['Attribution', 'your store'],
+  rpt_ad_attribution_performance_daily: ['Ad attribution', 'your ad platforms'],
   obt_purchase_journeys_with_mta_models: ['Customer journeys', 'event tracking'],
   rpt_subscriptions_performance_daily: ['Subscription activity', 'your subscription platform'],
   rpt_subscription_signup_cohort_retention: ['Subscriber cohorts', 'your subscription platform'],
@@ -142,6 +143,16 @@ const INVENTORY_QUEUE_SOURCE = {obt_inventory_positions: [...INVENTORY_SOURCE.ob
   'inventory_quantity_on_hand', 'inventory_quantity_committed', 'inventory_quantity_incoming']};
 const ELIGIBLE_ORDERS_SOURCE = {obt_orders: ['sm_store_id','sm_order_key','order_processed_at_local_datetime','is_order_sm_valid']};
 const ATTRIBUTION_SOURCE = {...ELIGIBLE_ORDERS_SOURCE, fct_order_attribution_signals: ['sm_store_id', 'sm_order_key', 'sm_marketing_channel', 'sm_utm_final_source_priority', 'order_processed_at']};
+const JOURNEY_SOURCE = {
+  obt_orders: [...ELIGIBLE_ORDERS_SOURCE.obt_orders,'sm_channel','sm_valid_order_index','is_recurring_subscription_order'],
+  obt_purchase_journeys_with_mta_models: ['sm_store_id','purchase_sm_order_key','purchase_local_datetime','sm_event_name',
+    'dimension_value','days_to_conversion','first_touch_conversion_impact','linear_conversion_impact','last_touch_conversion_impact'],
+};
+const SIGNAL_FIELDS = ['sm_store_id', 'sm_order_key', PROCESSED, 'sm_utm_final_source_priority',
+  'sm_marketing_channel', 'evidence_type', 'evidence_source'];
+const ORDER_EVIDENCE_FIELDS = [...SIGNAL_FIELDS, 'sm_utm_source', 'sm_utm_medium', 'sm_attribution_inference_method'];
+const JOURNEY_EVIDENCE = {...JOURNEY_SOURCE, fct_order_attribution_signals: [...SIGNAL_FIELDS, 'attribution_signal_parsed']};
+const journey = {table: 'obt_orders', date: 'order_processed_at_local_datetime', dateAlias: 'selected_calendar.date', requires: JOURNEY_SOURCE};
 // What include/billing_states reads; every question that includes it requires all of it.
 const BILLING_SOURCE = {obt_subscription_charges: ['sm_store_id', 'charge_id', 'charge_currency_code', 'charge_amount', 'charge_scheduled_date', 'charge_retry_at', 'charge_error_type', 'charge_status', 'is_failed', 'reporting_timezone']};
 // The ticket fields a closed ticket needs (foundation/sql/include/closed_ticket.sql).
@@ -494,8 +505,7 @@ export const questions = [
       'order_shipping_country', 'order_cancelled_at_local_datetime', 'order_cancellation_reason']},
     description: 'The order selected in the orders table, within the selected dates.'},
   {key: 'order_attribution', name: 'Select an order for attribution evidence', table: 'fct_order_attribution_signals', date: PROCESSED,
-    requires: {fct_order_attribution_signals: ['sm_order_key', 'evidence_source', 'evidence_type', 'sm_utm_final_source_priority',
-      'sm_marketing_channel', 'sm_attribution_inference_method']},
+    requires: {fct_order_attribution_signals: ORDER_EVIDENCE_FIELDS},
     description: 'After selection, an empty result means no evidence for that order in scope. Priority 1 marks primary signals. Groups describe the evidence; they never assign or recompute credit.'},
   {key: 'fulfillment', name: 'Orders awaiting fulfillment', table: 'rpt_shopify_order_fulfillment',
     requires: FULFILLMENT_QUEUE_SOURCE,
@@ -573,12 +583,17 @@ export const questions = [
       help_desk_url: {...link, link_text: 'Open ticket', column_title: 'Help desk'}},
     description: 'Current open tickets, oldest first. Spam is excluded. Up to 100 rows. Find a ticket, Priority, Team and Ticket channel search every open ticket. Select a priority, team or channel to keep only its tickets.'},
   {key: 'attribution', dateAlias: 'selected_calendar.date', name: 'Orders by channel or attribution status', table: 'obt_orders', date: 'order_processed_at_local_datetime', requires: ATTRIBUTION_SOURCE,
-    columns: {...headings({marketing_channel: 'Channel or status', share_of_orders_shown: 'Share of eligible orders'}),
-      attributed_orders: {column_title: 'Orders', show_mini_bar: true}},
-    settings: showing(['marketing_channel', 'attributed_orders', 'share_of_orders_shown', 'eligible_order_count', 'assigned_share'], ['marketing_channel', 'attributed_orders', 'share_of_orders_shown']),
-    variants:[{key:'assigned_share',name:'One primary channel',display:'scalar',settings:neutralScalar('assigned_share')}],
-    description: 'All valid orders count once. Orders without signals, without a primary channel or with conflicting evidence remain visible. Beyond 95 channels, the rest are combined in All other channels, listed last.'},
-  {key: 'eligible_order_total', name: 'Eligible orders in selected period', table: 'obt_orders', date: 'order_processed_at_local_datetime', requires: ELIGIBLE_ORDERS_SOURCE,
+    columns: {...headings({marketing_channel: 'Channel or status', share_of_orders_shown: 'Share of valid orders'}),
+      attributed_orders: {column_title: 'Orders'}},
+    settings: showing(['marketing_channel', 'attributed_orders', 'share_of_orders_shown', 'eligible_order_count', 'assigned_share', 'placeholder_share'], ['marketing_channel', 'attributed_orders', 'share_of_orders_shown']),
+    description: 'All valid orders count once. Orders without signals, without a primary channel or with conflicting evidence remain visible. Beyond 95 channels, the rest are combined.'},
+  {key:'assignment_summary', name:'Primary labels on valid orders', table:'obt_orders', date:'order_processed_at_local_datetime',
+    dateAlias:'selected_calendar.date', requires:ATTRIBUTION_SOURCE,
+    columns: headings({assigned_share:'Any primary label',placeholder_share:'(other) or (none)'}),
+    // Keep the existing standalone question ID when upgrading an installation.
+    variants:[{key:'assigned_share',name:'One label incl. placeholders',display:'scalar',settings:neutralScalar('assigned_share')}],
+    description: 'Both percentages use all valid orders. One label includes orders labeled (other) or (none).'},
+  {key: 'eligible_order_total', name: 'All valid orders', table: 'obt_orders', date: 'order_processed_at_local_datetime', requires: ELIGIBLE_ORDERS_SOURCE,
     description: 'Valid orders processed on the selected dates, each counted once. A selection with no qualifying orders shows zero.',
     columns: headings({eligible_order_count: 'Eligible orders'}), display: 'scalar', settings: neutralScalar('eligible_order_count')},
   {key: 'subscription_list', name: 'Recently created subscriptions', table: 'obt_subscriptions', date: 'subscription_created_at',
@@ -666,9 +681,31 @@ export const questions = [
     description: "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
     settings: showing(["source_system", "channel", "first_reply_hours", "replied_count", "opened_count"]),
     columns: headings({"source_system": "Help desk", "channel": "Channel", "opened_count": "Tickets opened", "replied_count": "Recorded responses", "first_reply_hours": "Median first reply (hours)"})},
-  {key: "model_comparison", experimental: true, name: "Orders by first and last touch", table: "obt_purchase_journeys_with_mta_models", date: "purchase_local_datetime",
+  {...journey, key: 'journey_health', name: 'Online cohort coverage',
+    description: 'First purchase means the first valid order. Comparable orders have a single purchase event and one full channel credit under each model. Returns start and finish on the same channel with another credited channel between.',
+    columns: headings({coverage:'Coverage', orders:'Orders', share_of_total:'Share', switched:'Switched channels', returned:'Returned to opener'})},
+  {...journey, key: 'channel_roles', name: 'Comparable cohort credit',
+    description: 'Same comparable online orders across all three models. Linear splits credit among valid touches. Middle only counts orders with linear credit away from both endpoints. Select a channel to see its starting and ending paths.',
+    columns: headings({channel:'Channel', first_credit:'First', linear_credit:'Linear', last_credit:'Last', credit_change:'Last − first', assists:'Middle only'})},
+  {...journey, key: 'journey_paths', name: 'Cohort paths and purchase lag',
+    description: 'Top 100 pairs by orders. The selected channel may open or close the journey. Lag starts at the first valid channel touch. Timed orders have a known lag.',
+    columns: headings({opener:'First touch', closer:'Last touch',orders:'Orders',multiple_channels:'Multiple channels',same_day:'Same day',after_week:'Over 7 days',measured:'Timed orders'})},
+  {...journey, key: 'journey_evidence', name: 'Cohort labels vs. first touch',
+    requires: JOURNEY_EVIDENCE,
+    description: 'Top 100 pairs. Each valid online order counts once. Post-purchase survey evidence and discounts can overlap. Select a primary label to inspect an example order for that pair.',
+    settings:showing(['primary_label','discovery','orders','survey_orders','discount_orders','order_key'],['primary_label','discovery','orders','survey_orders','discount_orders']),
+    columns: headings({primary_label:'Primary label',discovery:'First touch or status',orders:'Orders',survey_orders:'Survey evidence',discount_orders:'Discount code'})},
+  {...journey, key:'journey_order', name:'Select a label above for evidence',
+    requires: {...JOURNEY_SOURCE, fct_order_attribution_signals: [...ORDER_EVIDENCE_FIELDS, 'attribution_signal_parsed']},
+    description: 'Evidence for the selected example within the active online cohort, store and dates. Select a label again after changing the cohort.'},
+  {key:'paid_attribution', experimental:true,table:'rpt_ad_attribution_performance_daily',date:'date',name:'Creative credit by touch date',
+    requires:{rpt_ad_attribution_performance_daily:['sm_store_id','date','source_system','ad_campaign_name','ad_name','ad_group_id','ad_id','ad_campaign_id','sm_channel','ad_campaign_tactic','waterfall_level','ad_spend','ad_platform_reported_conversions','sm_first_touch_conversions','sm_linear_conversions','sm_last_touch_conversions']},
+    description:'Top 100 placements by spend. Matching names show campaign / ad group / ad IDs. Brand, channel-only and non-DTC rows retain spend without modeled credit. Recent touch dates may still gain credit. Platform claims can overlap.',
+    settings: showing(['creative','spend','platform_conversions','first_credit','linear_credit','last_credit','platform','campaign','credit_scope']),
+    columns: headings({platform:'Platform',campaign:'Campaign',creative:'Creative',credit_scope:'Scope',spend:'Spend',platform_conversions:'Platform conversions',first_credit:'First credit',linear_credit:'Linear credit',last_credit:'Last credit'})},
+  {key: "model_comparison", experimental: true, name: "All published journey credit", table: "obt_purchase_journeys_with_mta_models", date: "purchase_local_datetime",
     requires: {"obt_purchase_journeys_with_mta_models": ["sm_store_id", "purchase_local_datetime", "dimension_value", "first_touch_conversion_impact", "last_touch_conversion_impact"]},
-    description: "Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Channels are ranked by combined credit. Above 100 channels, the rest are combined in All other channels, listed last.",
+    description: "All published journeys including orders outside the valid online cohort. Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Channels are ranked by combined credit. Above 100 channels, the rest are combined in All other channels, listed last.",
     columns: headings({"channel": "Channel", "first_credit": "First touch", "last_credit": "Last touch"})},
   {key: 'fulfillment_history', name: 'Open Shopify orders by day', table: 'rpt_fulfillment_backlog_daily', date: 'snapshot_date',
     requires: {rpt_fulfillment_backlog_daily: ['sm_store_id','snapshot_date','open_count','observed_at']}, description: 'Outstanding Shopify orders each day, counted as the current worklist counts them, from the Shopify updates synced by then. A day is blank if any store observed in the selected period lacks an observation that day.',
@@ -687,10 +724,10 @@ export const questions = [
     variants: [{key: 'shipping_speed_trend', name: 'Median shipping times (hours)', display: 'line', settings: {
       'graph.dimensions': ['created_week'], 'graph.metrics': ['fulfill_hours', 'transit_hours'],
       'graph.x_axis.scale': 'ordinal', 'graph.x_axis.title_text': 'Order creation week', 'graph.y_axis.title_text': 'Median hours', 'graph.y_axis.auto_split': false, 'graph.show_values': true, series_settings: {fulfill_hours: {title: 'To first shipment'}, transit_hours: {title: 'In transit'}}}}]},
-  {key:'module_availability',name:'Data availability by store',table:DICTIONARY,metadata:true,requires:{[DICTIONARY]:['sm_store_id','table_name','dataset_name','table_has_data']},columns: {...headings({sm_store_id: 'Store', availability: 'Status'}), report_data: {column_title: 'Reporting data', text_wrapping: true},
+  {key:'module_availability',name:'Data availability by store',table:DICTIONARY,metadata:true,requires:{[DICTIONARY]:['sm_store_id','table_name','dataset_name','table_has_data']},columns: {...headings({sm_store_id: 'Store', availability: 'Status'}), report_data: {column_title: 'Data', text_wrapping: true},
       status_detail: {column_title: 'Status / next step', text_wrapping: true, view_as: 'link', link_url: '{{connector_url}}'}},
     settings: {...showing(['sm_store_id', 'report_data', 'status_detail', 'availability', 'connect_action', 'table_name', 'connector_url'],
-      ['sm_store_id', 'report_data', 'status_detail']), 'table.column_widths': [78, 116, 166]},
+      ['sm_store_id', 'report_data', 'status_detail']), 'table.column_widths': [76, 102, 182]},
     description: 'Every source the dashboards read, for each store. Missing and unpublished sources appear first. Select Connect to open the store’s customer workspace. Coverage is independent of report dates.'},
   {key: 'data_health', name: 'Latest published data by source', table: DICTIONARY, metadata: true,
     description: 'The latest published data date of each source the foundation reads. Pipeline freshness, period completeness and quality checks are not published.'},
@@ -763,6 +800,7 @@ export const columnTitles = {
 // compare2_<column> display like <column>; tests/formats.test.mjs requires every output
 // to be one of these or a dimension, so a new column cannot ship unformatted.
 export const outputFormats = {
+  first_weight:'number',last_weight:'number',linear_weight:'number',purchase_events:'count',lag_days:'count',platform_conversions:'number',
   starts:'count',active_ends:'count',passive_ends:'count',active_count:'count',
   active_losses: 'count',
   active_people: 'count',
@@ -804,6 +842,8 @@ export const outputFormats = {
   cover_days: 'number',
   csat: 'number',
   channel_count: 'count',
+  linear_credit:'number', credit_change:'number', assists:'count', switched:'count', returned:'count',
+  multiple_channels:'count', same_day:'count', after_week:'count', measured:'count', survey_orders:'count', discount_orders:'count',
   first_credit: 'number',
   first_reply_hours: 'number',
   fulfill_hours: 'number',
@@ -820,7 +860,7 @@ export const outputFormats = {
   at_risk_mrr: 'currency',
   last_elapsed_month:'count', point_change:'number', campaign_count:'count', movement_spend:'currency', previous_rate:'percent',
   roas_difference:'number', linked_share:'percent', unlinked_spend:'currency',
-  assigned_share:'percent', oldest_hours:'count', known_units:'number', partial_orders:'count', unassigned_tickets:'count',
+  assigned_share:'percent', placeholder_share:'percent', oldest_hours:'count', known_units:'number', partial_orders:'count', unassigned_tickets:'count',
   volume_effect:'currency', value_effect:'currency',
   active_recovery_mrr: 'currency',
   collected: 'currency',
@@ -853,7 +893,9 @@ export const outputFormats = {
   ...Object.fromEntries(MONTHS.flatMap(m => [[`rate_month_${m}`, 'percent'], [`value_month_${m}`, 'currency']])),
 };
 /** Outputs that are labels, dates or identifiers rather than measures. */
-export const outputDimensions = ['selected_display', 'prior_display', 'change_display', 'sm_channel', 'available', 'chosen', 'acquisition_channel', 'coverage', 'stock_sku','review','previous_month','period_presence','ranked_measure','can_compare','platform_key','comparable','running_sums','updates_through','synced_at','kept_channel','is_open_failure','is_upcoming','variant_label','is_agent_handled','sku','table_name','dataset_name','connector','reporting_today','is_valid','order_period','order_key','selected_dates','prior_dates','latest_stock_day','stock_status','sales_status','is_open','snapshot_date','observed_utc','paid_day','variant','subscriber_cohort_month',"signup_month","reason","product","cadence","currency","billing_type","billing_state","charge","due","failure","retry","seq","renewed","variant_key","next_due","team","first_reply","created_week","channel_rank","signup_day",'report_data', 'status_detail', 'connect_action', 'connector_url', 'shopify_admin_url', 'help_desk_url', 'subject', 'priority', 'assignee', 'age_band', 'fulfillment_status', 'location', 'snapshot_utc', 'created_utc', 'availability', 'order_day', 'is_order_sm_valid', 'measure_period', 'display_value', 'date', 'month', 'day', 'period', 'period_start', 'first_date', 'last_date', 'item', 'measure', 'label',
+export const outputDimensions = [
+  'sm_order_key','opener','closer','journey_status','primary_channel','survey','discount','primary_label','discovery',
+  'platform','campaign','creative','credit_scope','selected_display', 'prior_display', 'change_display', 'sm_channel', 'available', 'chosen', 'acquisition_channel', 'coverage', 'stock_sku','review','previous_month','period_presence','ranked_measure','can_compare','platform_key','comparable','running_sums','updates_through','synced_at','kept_channel','is_open_failure','is_upcoming','variant_label','is_agent_handled','sku','table_name','dataset_name','connector','reporting_today','is_valid','order_period','order_key','selected_dates','prior_dates','latest_stock_day','stock_status','sales_status','is_open','snapshot_date','observed_utc','paid_day','variant','subscriber_cohort_month',"signup_month","reason","product","cadence","currency","billing_type","billing_state","charge","due","failure","retry","seq","renewed","variant_key","next_due","team","first_reply","created_week","channel_rank","signup_day",'report_data', 'status_detail', 'connect_action', 'connector_url', 'shopify_admin_url', 'help_desk_url', 'subject', 'priority', 'assignee', 'age_band', 'fulfillment_status', 'location', 'snapshot_utc', 'created_utc', 'availability', 'order_day', 'is_order_sm_valid', 'measure_period', 'display_value', 'date', 'month', 'day', 'period', 'period_start', 'first_date', 'last_date', 'item', 'measure', 'label',
   'kind', 'mode', 'purchase_type', 'ad_platform', 'line', 'campaign_name', 'product_title', 'variant_title', 'product_key', 'product_id', 'variant_id', 'skus', 'cohort',
   'cohort_month', 'start_date', 'end_date', 'has_gaps', 'comparable', 'range_start', 'range_end', 'comparison_date', 'store_id', 'store_name', 'store_currency', 'brand_name', 'logo_url',
   'time_zone', 'latest_date', 'creative_id', 'creative_title', 'creative_body', 'call_to_action', 'ad_url', 'image_url', 'name',
@@ -957,8 +999,16 @@ function baseDashboards() {
         layout('undated_closures',28,0,6,6), layout('service_quality',28,6,18,6), layout('first_reply',34,0,24,5)]},
     {key: 'dashboard:attribution', label: 'Attribution', name: 'SourceMedium attribution',
       description: 'Order assignments and purchase journey credits have separate populations. Never add them to platform claims or interpret them as incremental sales.',
-      tabs: [], cards: [layout('eligible_order_total', 0, 0, 12, 3), layout('assigned_share', 0, 12, 12, 3),
-        layout('attribution', 3, 0, 24, 9), layout('model_comparison', 12, 0, 24, 7)]},
+      tabs: [], cards: [
+        layout('eligible_order_total',0,0,8,4), layout('assignment_summary',0,8,16,4),
+        layout('attribution',4,0,24,10),
+        layout('journey_health',14,0,24,5),
+        layout('channel_roles',19,0,24,5,null,[{column:'channel',set:{journey_channel:'channel'}}]),
+        withFilters(layout('journey_paths',24,0,24,6),'journey_channel'),
+        layout('journey_evidence',30,0,24,6,null,[{column:'primary_label', set:{journey_example:'order_key'}}]),
+        withFilters(layout('journey_order',36,0,24,4),'journey_example'),
+        layout('model_comparison',40,0,24,5),
+        withFilters(layout('paid_attribution',45,0,24,5),'ad_platform','campaign','ad')]},
     {key: 'dashboard:performance', label: 'Performance tables', name: 'SourceMedium performance tables',
       description: 'Summary and platform measures by Day, Week or Month (Period), with the selected period total first.',
       tabs: [], cards: [layout('business_revenue', 0, 0, 24, 9), layout('business_efficiency', 9, 0, 24, 9),
@@ -1029,13 +1079,13 @@ const reportLayouts = baseDashboards();
 const availability = questions.find(question => question.key === 'module_availability');
 const reportInputs = new Map(questions.filter(question => !question.literal && !question.metadata && !question.live)
   .flatMap(question => [question, ...(question.variants || [])].map(card => ['question:' + card.key, question])));
-const experimentalTables = new Set(questions.filter(question => question.experimental).map(question => question.table));
+export const experimentalTables = new Set(questions.filter(question => question.experimental).map(question => question.table));
 const quoted = text => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
 function coverageSql(tables) {
   const expected = tables.map(name => {
     if (!SOURCES[name]) throw new Error(`${name} has no SOURCES entry.`);
     const [label, connector] = SOURCES[name];
-    return `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? "'EXPERIMENTAL'" : "'DATASET'"} AS dataset_name, ` +
+    return `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? quoted('EXPERIMENTAL.' + name) : "'DATASET'"} AS dataset_name, ` +
       `${quoted(label)} AS report_data, ${quoted(connector)} AS connector)`;
   });
   return 'WITH expected AS (SELECT * FROM UNNEST([\n' + expected.join(',\n') + '\n])),\n-- @include module_coverage\n-- @include coverage_actions';

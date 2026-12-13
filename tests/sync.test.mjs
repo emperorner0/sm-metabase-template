@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compileCatalog} from '../src/catalog.mjs';
-import {definitions, experimentalDataset, foundationSql} from '../src/foundation.mjs';
+import {definitions, foundationSql} from '../src/foundation.mjs';
 import {snapshot, makePlan} from '../src/snapshot.mjs';
 import {applyPlan} from '../src/apply.mjs';
 import {marker, stamp, prose, digest, dashboardContent} from '../src/ownership.mjs';
@@ -91,20 +91,58 @@ test('an upgrade from an install without commerce dashboards adds no hide-empty 
 });
 
 test('the model comparison reads the dataset the dictionary documents its journeys in, or is reported not published', () => {
-  const dictionary = documented(foundationTables);
-  assert.equal(experimentalDataset(dictionary), options.experimentalDataset);
+  const sources = tables => compileCatalog(rows, tables, options.dataset, documented(tables)).datasets;
+  assert.equal(sources(foundationTables).get('obt_purchase_journeys_with_mta_models'), options.experimentalDataset);
   const card = full().nodes.find(node => node.key === 'question:model_comparison').body(new Map()).dataset_query.native.query;
   assert.ok(card.includes(`\`${options.experimentalDataset}.obt_purchase_journeys_with_mta_models\``));
   assert.ok(!card.includes(`${options.dataset}.obt_purchase_journeys_with_mta_models`));
   const absent = foundationTables.filter(table => table.name !== 'obt_purchase_journeys_with_mta_models');
-  assert.equal(experimentalDataset(documented(absent)), null);
-  const missing = definitions(compileCatalog([...rows, ...paidRows], absent, options.dataset, documented(absent)), absent, sql,
-    {...options, experimentalDataset: null});
-  assert.deepEqual(missing.unavailable.filter(item => item.name === 'Orders by first and last touch'),
-    [{name: 'Orders by first and last touch', reason: 'Source table is not published in this warehouse.'}]);
+  assert.equal(sources(absent).get('rpt_ad_attribution_performance_daily'), options.experimentalDataset);
+  assert.equal(sources(absent).has('obt_purchase_journeys_with_mta_models'), false);
+  // Synced metadata can linger while only the creative report remains published.
+  const stale = definitions(compileCatalog([...rows, ...paidRows], foundationTables, options.dataset, documented(absent)), foundationTables, sql, options);
+  const keys = new Set(stale.nodes.map(node => node.key));
+  for (const key of ['model_comparison','journey_health','channel_roles','journey_paths','journey_evidence','journey_order'])
+    assert.ok(!keys.has('question:' + key), key);
+  for (const key of ['paid_attribution','attribution','order_attribution']) assert.ok(keys.has('question:' + key), key);
+  const missing = definitions(compileCatalog([...rows, ...paidRows], absent, options.dataset, documented(absent)), absent, sql, options);
+  assert.deepEqual(missing.unavailable.filter(item => item.name === 'All published journey credit'),
+    [{name: 'All published journey credit', reason: 'Source table is not published in this warehouse.'}]);
   // Availability still lists it, so the attribution tab says it is not published and how to connect it.
   const coverage = missing.nodes.find(node => node.key === 'question:attribution_source_coverage').body(new Map()).dataset_query.native.query;
   assert.match(coverage, /STRUCT\('obt_purchase_journeys_with_mta_models' AS table_name, '[a-z0-9_]+' AS dataset_name, 'Customer journeys' AS report_data/);
+});
+
+test('independent experimental sources keep their own dataset and availability', () => {
+  const ads = 'rpt_ad_attribution_performance_daily';
+  const journeys = 'obt_purchase_journeys_with_mta_models';
+  const split = foundationTables.map(table => table.name === ads ? {...table, schema: 'ads_dataset'} : table);
+  const install = dictionary => {
+    const catalog = compileCatalog([...rows, ...paidRows], split, options.dataset, dictionary);
+    const {nodes} = definitions(catalog, split, sql, options);
+    return key => nodes.find(n => n.key === 'question:' + key)?.body(new Map()).dataset_query.native.query;
+  };
+  const query = install(documented(split));
+  assert.ok(query('paid_attribution')?.includes('ads_dataset.' + ads));
+  for (const key of ['model_comparison', 'journey_health', 'journey_evidence'])
+    assert.ok(query(key)?.includes(options.experimentalDataset + '.' + journeys), key);
+  for (const key of ['module_availability', 'attribution_source_coverage']) {
+    assert.ok(query(key).includes("'" + ads + "' AS table_name, 'ads_dataset' AS dataset_name"));
+    assert.ok(query(key).includes("'" + journeys + "' AS table_name, '" + options.experimentalDataset + "' AS dataset_name"));
+  }
+  const ambiguous = install([...documented(split), ...documented(foundationTables.filter(t => t.name === ads))]);
+  assert.equal(ambiguous('paid_attribution'), undefined);
+  assert.ok(ambiguous('journey_health'));
+  assert.ok(ambiguous('attribution_source_coverage').includes("'" + ads + "' AS table_name, CAST(NULL AS STRING) AS dataset_name"));
+});
+
+test('missing evidence detail fields disable both drilldowns without losing aggregates', () => {
+  const tables = foundationTables.map(t => t.name === 'fct_order_attribution_signals'
+    ? {...t, fields: t.fields.filter(f => f.name !== 'sm_utm_medium')} : t);
+  const catalog = compileCatalog([...rows, ...paidRows], tables, options.dataset, documented(tables));
+  const keys = new Set(definitions(catalog, tables, sql, options).nodes.map(n => n.key));
+  for (const name of ['order_attribution', 'journey_order']) assert.ok(!keys.has('question:' + name), name);
+  for (const name of ['attribution', 'journey_evidence', 'channel_roles']) assert.ok(keys.has('question:' + name), name);
 });
 
 test('the billing totals and queue both need every column their shared billing states read', () => {
@@ -219,6 +257,9 @@ test('clicks set filters on the same dashboard, or open another dashboard with i
   const carry = (id, name) => ({id, source: {type: 'parameter', id, name}, target: {type: 'parameter', id}});
   assert.deepEqual(click('dashboard:geography', 'geography_regions', 'region'),
     {type: 'crossfilter', parameterMapping: {country: set('country', 'country'), region: set('region', 'region')}});
+  for (const key of ['dashboard:foundation','dashboard:attribution'])
+    assert.deepEqual(click(key, 'journey_evidence', 'primary_label'),
+      {type: 'crossfilter', parameterMapping: {journey_example: set('journey_example', 'order_key')}});
   assert.deepEqual(click('dashboard:orders', 'orders', 'order_name'), {type: 'crossfilter', parameterMapping: {order: set('order', 'order_key')}});
   // A store opens its executive summary for the dates, channel and comparisons in view.
   for (const dashboard of ['dashboard:stores', 'dashboard:foundation']) {
@@ -681,6 +722,21 @@ test('section filters show on their cards, and a filter other tabs read stays in
       assert.deepEqual(inline(dashboard, key).filter(id => id.endsWith('waiting')), [age]);
     }
   }
+  for (const key of ['dashboard:attribution', 'dashboard:foundation']) {
+    const dashboard = m.dashboards.get(installed.ids[key]);
+    const counts = name => dashboard.dashcards.filter(card => card.card_id === installed.ids['question:' + name]).length;
+    for (const name of ['attribution', 'assignment_summary', 'eligible_order_total']) assert.equal(counts(name), 1, name);
+    assert.ok(installed.ids['question:assigned_share']);
+    assert.equal(counts('assigned_share'), 0);
+    const cohort = dashboard.dashcards.filter(card => card.parameter_mappings.some(mapping => mapping.parameter_id === 'journey_cohort'));
+    assert.deepEqual(cohort.map(card => card.card_id).sort(), ['journey_health','channel_roles','journey_paths','journey_evidence','journey_order']
+      .map(name => installed.ids['question:' + name]).sort());
+    assert.ok(!dashboard.dashcards.some(card => card.inline_parameters?.includes('journey_cohort')));
+    assert.deepEqual(inline(key, 'journey_paths'), ['journey_channel']);
+    assert.deepEqual(inline(key, 'journey_order'), ['journey_example']);
+  }
+  assert.deepEqual(inline('dashboard:attribution', 'paid_attribution'), ['ad', 'ad_platform', 'campaign']);
+  assert.deepEqual(inline('dashboard:foundation', 'paid_attribution'), []);
   assert.deepEqual(inline('dashboard:summary', 'trend'), ['trend_values']);
   assert.deepEqual(inline('dashboard:summary', 'business'), ['grain']);
   assert.deepEqual(inline('dashboard:paid', 'paid_trend'), ['grain', 'paid_metric']);

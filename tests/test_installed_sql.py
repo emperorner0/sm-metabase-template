@@ -1045,6 +1045,67 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual({r["sku"] for r in rows(stock_search="'blue'")}, {"sku-41"})
         self.assertEqual(len(rows(stock_search="'sku-4'", inventory_location="'Loc 0'")), 11)
 
+    def test_valid_online_journeys_keep_whole_paths_and_separate_evidence(self):
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_transformed_v2.obt_orders AS
+          SELECT 'a' sm_store_id, 'online_dtc' sm_channel, i sm_order_key, i!=3 is_order_sm_valid,
+            DATE '2020-10-12' order_processed_at_local_datetime, IF(i=4,2,1) sm_valid_order_index,
+            i=4 is_recurring_subscription_order FROM range(1,5) t(i);
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT store sm_store_id, i purchase_sm_order_key, DATE '2020-10-12' purchase_local_datetime,
+            IF(n=4,'purchase','visit') sm_event_name, struct_pack(marketing_channel := IF(n=4,9,NULL)) days_to_conversion,
+            struct_pack(marketing_channel := CASE WHEN n=2 THEN 'B' WHEN n!=4 THEN 'A' END) dimension_value,
+            struct_pack(marketing_channel := (n=1)::integer) first_touch_conversion_impact,
+            struct_pack(marketing_channel := (n=3)::integer) last_touch_conversion_impact,
+            struct_pack(marketing_channel := IF(n=4,0,1/3)) linear_conversion_impact
+          FROM (VALUES ('a',1),('a',3),('b',2)) stores(store,i) CROSS JOIN range(1,5) t(n);
+          CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
+          SELECT 'a' sm_store_id, 1 sm_order_key, DATE '2020-10-12' order_processed_at_local_datetime,
+            IF(n=0,1,NULL) sm_utm_final_source_priority, '(other)' sm_marketing_channel,
+            'sample' sm_utm_source, 'social' sm_utm_medium, 'raw' sm_attribution_inference_method,
+            'pps_response' evidence_source, IF(n=0,'traffic_source_candidate','zero_party_candidate') evidence_type, 'parsed' attribution_signal_parsed
+          FROM range(3) t(n);
+        """)
+        filters = dict(store="sm_store_id='a'", journey_cohort="'First purchase'")
+        health = {r["coverage"]: r for r in query(self.db, "journey_health", **filters)}
+        self.assertEqual(health["Comparable"]["returned"], 1)
+        self.assertEqual(health["No linked journey"]["orders"], 1)
+        self.assertEqual(sum(r["orders"] for r in health.values()), 2)
+        channels = {r["channel"]: r for r in query(self.db,"channel_roles", **filters)}
+        self.assertAlmostEqual(channels["A"]["linear_credit"], 2/3)
+        self.assertEqual(channels["B"]["assists"], 1)
+        self.assertEqual(query(self.db, "journey_paths", journey_channel="'B'", **filters), [])
+        self.assertEqual(query(self.db, "journey_paths", journey_channel="'A'", **filters)[0]["after_week"], 1)
+        evidence = query(self.db,"journey_evidence", **filters)
+        self.assertEqual(sum(r["orders"] for r in evidence), 2)
+        self.assertEqual(sum(r["survey_orders"] for r in evidence), 1)
+        # A retained example must disappear after the cohort, date or store changes.
+        selected = dict(filters, journey_example="1")
+        self.assertEqual(len(query(self.db, "journey_order", **selected)), 3)
+        self.assertEqual(query(self.db, "journey_order", order="1", **filters), [])
+        for changed in (dict(journey_cohort="'Repeat recurring'"), dict(store="sm_store_id='b'"), dict(date="FALSE")):
+            self.assertEqual(query(self.db, "journey_order", **(selected | changed)), [])
+        self.assertEqual(len(query(self.db, "order_attribution", order="1", store="sm_store_id='a'",
+                                   date="order_processed_at_local_datetime = DATE '2020-10-12'")), 3)
+        self.assertEqual(sum(r["orders"] for r in query(self.db,"journey_health",journey_cohort="'All online'")),3)
+
+    def test_paid_attribution_distinguishes_placements_and_combines_days(self):
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.rpt_ad_attribution_performance_daily AS
+          SELECT 'Meta' AS source_system, 'Campaign' AS ad_campaign_name, creative AS ad_name,
+                 'online_dtc' AS sm_channel, 'prospecting' AS ad_campaign_tactic, 'ad_level' AS waterfall_level,
+                 'c' AS ad_campaign_id, placement AS ad_group_id, 'a' AS ad_id, 10 AS ad_spend,
+                 1 AS ad_platform_reported_conversions, 1 AS sm_first_touch_conversions,
+                 1 AS sm_linear_conversions, 1 AS sm_last_touch_conversions, day::date AS date
+          FROM (VALUES ('One','g1'), ('One','g2'), ('Two','g3')) ads(creative,placement)
+          CROSS JOIN (VALUES ('2020-10-12'), ('2020-10-13')) calendar(day)
+        """)
+        result = query(self.db, "paid_attribution")
+        self.assertEqual([r["creative"] for r in result], ["One · c/g1/a", "One · c/g2/a", "Two"])
+        self.assertEqual([r["spend"] for r in result], [20, 20, 20])
+
     def test_attribution_model_totals_survive_the_table_limit(self):
         self.db.execute("""
           CREATE SCHEMA tenant_sm_experimental;
@@ -1087,6 +1148,9 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual({r["marketing_channel"] for r in result},
                          {"Email", "No signals", "No primary channel", "Conflicting primary channels"})
         self.assertEqual({r["eligible_order_count"] for r in result}, {4})
+        self.assertEqual(query(self.db, "assignment_summary", store="sm_store_id = 'one'"),
+                         [{"assigned_share": .25, "placeholder_share": 0}])
+        self.assertEqual(query(self.db, "assignment_summary", date="FALSE"), [])
         self.assertEqual([(r["attributed_orders"],r["share_of_orders_shown"]) for r in result], [(1,.25)]*4)
         scope = {"date": "CAST(order_processed_at_local_datetime AS DATE) = DATE '2020-10-12'", "store": "sm_store_id = 'one'"}
         self.assertEqual(query(self.db, "eligible_order_total", **scope), [{"eligible_order_count": 4}])
@@ -1115,11 +1179,15 @@ class InstalledSql(unittest.TestCase):
           FROM range(100) t(i);
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
           SELECT 'one' AS sm_store_id, i::varchar AS sm_order_key, 1 AS sm_utm_final_source_priority,
-            IF(i < 2, 'Other channels', 'Channel ' || lpad(i::varchar, 3, '0')) AS sm_marketing_channel,
+            CASE WHEN i < 2 THEN 'Other channels' WHEN i = 99 THEN '(other)' ELSE 'Channel ' || lpad(i::varchar, 3, '0') END AS sm_marketing_channel,
             TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at
           FROM range(100) t(i)
         """)
         result = query(self.db, "attribution", date="selected_calendar.date = DATE '2020-10-12'")
+        self.assertEqual({r["placeholder_share"] for r in result}, {.01})
+        self.assertEqual(query(self.db, "assignment_summary"), [{"assigned_share": 1, "placeholder_share": .01}])
+        self.assertEqual({r["assigned_share"] for r in result}, {1.0})
+        self.assertIn("(other)", {r["marketing_channel"] for r in result})
         self.assertEqual(len(result), 96)
         self.assertEqual((result[0]["marketing_channel"], result[0]["attributed_orders"]), ("Other channels", 2))
         self.assertEqual((result[-1]["marketing_channel"], result[-1]["attributed_orders"]), ("All other channels", 4))
@@ -1191,7 +1259,7 @@ class InstalledSql(unittest.TestCase):
         rows = query(self.db, "module_availability")
         by_table = {r["table_name"]: r for r in rows}
         # Every source a dashboard reads has a row, published or not.
-        self.assertEqual((len(rows), len(by_table), {r["sm_store_id"] for r in rows}), (20, 20, {"store /+&"}))
+        self.assertEqual((len(rows), len(by_table), {r["sm_store_id"] for r in rows}), (21, 21, {"store /+&"}))
         self.assertEqual({t: by_table[t]["availability"] for t in ["obt_subscriptions", "obt_inventory_positions",
                           "rpt_shopify_order_fulfillment", "rpt_fulfillment_backlog_daily", "obt_purchase_journeys_with_mta_models",
                           "obt_order_lines", "obt_orders"]},

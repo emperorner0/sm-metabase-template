@@ -36,7 +36,7 @@ function rowFilter(row, columns) {
 
 // Target mapping only. Business calculations and filters belong to the catalog.
 export function compileCatalog(rows, tables, dataset, dictionary) {
-  const {models, unavailable} = compileModels(dictionary, tables, dataset);
+  const {models, unavailable, datasets} = compileModels(dictionary, tables, dataset);
   const index = new Map();
   const duplicates = new Set();
   for (const row of rows) {
@@ -109,6 +109,7 @@ export function compileCatalog(rows, tables, dataset, dictionary) {
   }
   for (const name of [...index.keys()].sort()) resolve(name);
   return {models, unavailable, metrics: [...compiled.values()],
+    datasets,
     unsupported: [...rejected].map(([name, reason]) => ({name, reason}))};
 }
 

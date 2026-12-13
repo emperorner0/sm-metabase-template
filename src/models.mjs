@@ -9,6 +9,9 @@ export function compileModels(dictionary, tables, dataset) {
     if (!documented.has(name)) documented.set(name, []);
     documented.get(name).push(row);
   }
+  // Delivery can publish different tables in different datasets. An ambiguous
+  // table name cannot be used for a report that asks for one physical source.
+  const datasets = new Map();
   const models = [];
   const unavailable = [];
   for (const [name, rows] of [...documented].sort(([a], [b]) => a.localeCompare(b))) {
@@ -17,6 +20,7 @@ export function compileModels(dictionary, tables, dataset) {
     if (!ident.test(schema ?? '') || !ident.test(tableName ?? '')) {
       refuse('Invalid dictionary table identity.'); continue;
     }
+    datasets.set(tableName, datasets.has(tableName) ? null : schema);
     const matches = tables.filter(t => t.schema === schema && t.name === tableName && t.active !== false);
     if (matches.length !== 1) {
       refuse(matches.length ? 'Ambiguous synced table identity.' : 'Documented table is not synced in this connection; check its dataset selection, access and current availability.');
@@ -40,5 +44,5 @@ export function compileModels(dictionary, tables, dataset) {
       name: tableName, schema, id: table.id, columns,
       description: descriptions.length === 1 ? descriptions[0] : table.description || ''});
   }
-  return {models, unavailable};
+  return {models, unavailable, datasets};
 }

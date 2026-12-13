@@ -1,5 +1,5 @@
 import {compileCatalog} from '../src/catalog.mjs';
-import {definitions, experimentalDataset, foundationSql} from '../src/foundation.mjs';
+import {definitions, foundationSql} from '../src/foundation.mjs';
 
 export const options = {url: 'http://localhost:3031', database: 1, dataset: 'tenant_sm_transformed_v2',
   metadataDataset: 'tenant_sm_metadata', experimentalDataset: 'tenant_sm_experimental', collection: 3, store: 'store-a', asOf: '2026-09-01'};
@@ -214,7 +214,13 @@ const commerceFields = {
     "sm_store_id": "type/Text",
     "sm_ticket_key": "type/Text"
   },
+  rpt_ad_attribution_performance_daily: {
+    date:'type/Date',sm_store_id:'type/Text',source_system:'type/Text',ad_campaign_name:'type/Text',ad_name:'type/Text',ad_group_id:'type/Text',
+    ad_id:'type/Text',ad_campaign_id:'type/Text',sm_channel:'type/Text',ad_campaign_tactic:'type/Text',waterfall_level:'type/Text',
+    ad_spend:'type/Float',ad_platform_reported_conversions:'type/Float',sm_first_touch_conversions:'type/Float',sm_linear_conversions:'type/Float',sm_last_touch_conversions:'type/Float'
+  },
   "obt_purchase_journeys_with_mta_models": {
+    purchase_sm_order_key:'type/Text',sm_event_name:'type/Text',days_to_conversion:'type/Text',linear_conversion_impact:'type/Text',
     "dimension_value": "type/Text",
     "first_touch_conversion_impact": "type/Text",
     "last_touch_conversion_impact": "type/Text",
@@ -233,12 +239,14 @@ const commerceFields = {
     "sm_store_id": "type/Text"
   },
   "obt_orders": {
+    sm_valid_order_index:'type/Integer',is_recurring_subscription_order:'type/Boolean',
     "is_order_sm_valid": "type/Boolean",
     "order_processed_at_local_datetime": "type/DateTime",
     "sm_order_key": "type/Text",
     "sm_store_id": "type/Text"
   },
   "fct_order_attribution_signals": {
+    attribution_signal_parsed:'type/Text', sm_utm_source:'type/Text', sm_utm_medium:'type/Text',
     "order_processed_at": "type/DateTime",
     "sm_marketing_channel": "type/Text",
     "sm_order_key": "type/Text",
@@ -247,7 +255,7 @@ const commerceFields = {
   }
 };
 // Delivery publishes the purchase journeys in the tenant's experimental dataset.
-const commerceSchemas = {obt_purchase_journeys_with_mta_models: options.experimentalDataset};
+const commerceSchemas = {rpt_ad_attribution_performance_daily:options.experimentalDataset,obt_purchase_journeys_with_mta_models: options.experimentalDataset};
 let commerceId=15000;
 for(const [name, fields] of Object.entries(commerceFields)){
  let table=foundationTables.find(t=>t.name===name);
@@ -378,7 +386,7 @@ export function fakeMetabase() {
 // The offline SQL tests and the visual capture must install the same complete sample catalog.
 export function fixtureFoundation(overrides = {}) {
   const dictionary = documented(foundationTables, columnFormats);
-  const settings = {...options, store: null, reportingCurrency: 'USD', experimentalDataset: experimentalDataset(dictionary), ...overrides};
+  const settings = {...options, store: null, reportingCurrency: 'USD', ...overrides};
   const catalog = compileCatalog(withFormats([...filteredRows, ...paidRows]), foundationTables, settings.dataset, dictionary);
   return definitions(catalog, foundationTables, foundationSql(), settings);
 }

@@ -115,6 +115,16 @@ test('commerce preview summaries reconcile with the queues and series they descr
   const [movement] = rows.subscription_movement;
   assert.equal(movement.period_starts, sum(rows.subscriptions, 'subscriptions_new'));
   assert.equal(movement.period_cancellations, sum(rows.subscriptions, 'subscriptions_cancelled'));
+  const {orders: comparable, returned, switched} = rows.journey_health.find(row => row.coverage === 'Comparable');
+  const returns = rows.journey_paths.filter(path => path.opener === path.closer);
+  assert.equal(sum(returns, 'multiple_channels'), returned);
+  assert.equal(comparable - sum(returns, 'orders'), switched);
+  // With two channels, every middle-only role belongs to a return to the other opener.
+  for (const role of rows.channel_roles)
+    assert.equal(role.assists, sum(returns.filter(path => path.opener !== role.channel), 'multiple_channels'));
+  assert.equal(sum(rows.journey_evidence, 'orders'), sum(rows.journey_health, 'orders'));
+  assert.equal(sum(rows.journey_paths, 'orders'), comparable);
+  for (const model of ['first_credit', 'linear_credit', 'last_credit']) assert.equal(sum(rows.channel_roles, model), comparable);
   const orders = sum(rows.attribution, 'attributed_orders');
   for (const row of rows.attribution) assert.equal(row.share_of_orders_shown, row.attributed_orders / orders);
 });
