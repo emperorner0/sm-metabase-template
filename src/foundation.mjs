@@ -3,8 +3,9 @@ import {modelCard, metricCard, sharedSqlCard, snippetName} from './content.mjs';
 import {sqlExpression} from './catalog.mjs';
 import {reportingMoney} from './formats.mjs';
 import {filtersIn, dashboardParameters} from './filters.mjs';
-import {questions, dashboards, combinedDashboard} from '../foundation/questions.mjs';
+import {questions, dashboards, combinedDashboard, VALID_SALES_CHANNELS} from '../foundation/questions.mjs';
 
+const validSalesChannel = `sm_channel IN (${VALID_SALES_CHANNELS.map(channel => `'${channel}'`).join(', ')})`;
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 // A line `-- @include name` stands for foundation/sql/include/name.sql, so SQL that several
@@ -31,7 +32,7 @@ export function foundationSql() {
       try { sql = read(`../foundation/sql/${question.key}.sql`); }
       catch { throw new Error(`Missing foundation/sql/${question.key}.sql.`); }
     }
-    const expanded = expand(sql, question.key);
+    const expanded = expand(sql, question.key).replaceAll('@valid_sales_channel', validSalesChannel);
     // Portfolio questions compare the store roster in one view. Their coverage uses that same scope.
     return [question.key, question.coverageTables && question.several ? expanded.replace('[[AND {{store}}]]', '') : expanded];
   }));

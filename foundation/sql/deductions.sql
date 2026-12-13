@@ -4,10 +4,10 @@ WITH
 totals AS (
   SELECT
     periods.position AS period_position,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_gross_revenue, 0)) AS gross,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_discounts, 0)) AS discounts,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_refunds, 0)) AS refunds,
-    SUM(IF(sm_channel IN ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace'), order_net_revenue, 0)) AS net
+    SUM(IF(@valid_sales_channel, order_gross_revenue, 0)) AS gross,
+    SUM(IF(@valid_sales_channel, order_discounts, 0)) AS discounts,
+    SUM(IF(@valid_sales_channel, order_refunds, 0)) AS refunds,
+    SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net
   FROM period_ranges periods
   JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
