@@ -375,5 +375,10 @@
     ],
     "cache_seconds": 60
   },
-  "digest": "bce5585afb95c014a66a2e21054a06b93ff3865b9f66e3aea8909f23727c72d4"
+  "empty_view_sha256": {
+    "rpt_live_orders_hourly": "e99636929f254a02f7de17570a59a996bff36fbc5cb35a96bdb1812148b72d81",
+    "rpt_live_sessions_hourly": "eb64769360b49b4ce2585ba273fdb87d66aadb1d9377b44e099de3005be0af9b",
+    "rpt_live_ad_performance_daily": "ee79ac725ec4208abbaf6004a23fabcb250325712a8b5a0ac222b76f81dd2b2a"
+  },
+  "digest": "cbf83af47f2561a90081a7d2c1f9e29f7a3370a7f3419fddea7bbc3bc1e25853"
 }

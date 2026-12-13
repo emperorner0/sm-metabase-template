@@ -257,3 +257,23 @@ test('unrelated cache overrides do not withhold Live and only positive evidence 
   const ownership = {objects: {'question:live_orders': {id: 999}}};
   assert.equal((await readLiveCapability(api, tables, {...options, ownership})).disabled, undefined);
 });
+
+test('late sync verifies all parked definitions before archive', async () => {
+  const expected = Object.entries(liveContract.empty_view_sha256);
+  assert.equal(expected.length, 3);
+  let views = expected;
+  const api = async (_method, path, body) => {
+    if (path === '/api/session/properties') return {version: {tag: 'v0.65.3'}};
+    if (path === '/api/cache?model=root') return {data: [{strategy: {type: 'nocache'}}]};
+    const query = body.native.query;
+    const [names, rows] = query.includes('INFORMATION_SCHEMA.VIEWS')
+      ? [['table_name','digest'], views]
+      : [['enabled','disabled','parked'], [[false,false,true]]];
+    return {status: 'completed', data: {cols: names.map(name => ({name})), rows}};
+  };
+  assert.equal((await readLiveCapability(api, tables, options)).disabled, true);
+  views = expected.slice(1);
+  assert.equal((await readLiveCapability(api, tables, options)).disabled, undefined);
+  views = [...views, [expected[0][0], 'active']];
+  assert.equal((await readLiveCapability(api, tables, options)).disabled, undefined);
+});

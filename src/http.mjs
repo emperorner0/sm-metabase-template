@@ -1,3 +1,4 @@
+import {liveContract} from '../foundation/live.mjs';
 import {marker, scopeFor} from './ownership.mjs';
 import {missingSource} from './foundation.mjs';
 
@@ -198,9 +199,23 @@ export async function readLiveCapability(api, tables, options) {
          AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
          AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) > 0 AS enabled,
          COUNT(*) > 0 AND COUNTIF(state = 'disabled'
-           AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) = COUNT(*) AS disabled
+           AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) = COUNT(*) AS disabled,
+         COUNT(*) > 0 AND COUNTIF(state = 'disabled' AND reason = 'disabled'
+           AND checked_at <= CURRENT_TIMESTAMP()) = COUNT(*) AS parked
        FROM \`${identifier(dataset)}.rpt_live_status\`
        WHERE TRUE ${store ? 'AND smcid = ' + JSON.stringify(store) : ''}`, 'Live availability');
+    // A final disable stops delivery. Reconfirm the three actual empty
+    // definitions before acting on a parked (stale) status.
+    if (rows[0]?.parked === true && rows[0].enabled === false && !rows[0].disabled) {
+      const expected = Object.entries(liveContract.empty_view_sha256);
+      const actual = await metadataRows(api, database,
+        `SELECT table_name, LOWER(TO_HEX(SHA256(TRIM(view_definition)))) AS digest
+         FROM \`${identifier(dataset)}.INFORMATION_SCHEMA.VIEWS\`
+         WHERE table_name IN (${expected.map(([name]) => JSON.stringify(name)).join(', ')})`, 'Live view verification');
+      if (actual.length === expected.length && expected.every(([name, digest]) =>
+          actual.some(row => row.table_name === name && row.digest === digest)))
+        return {ready: false, disabled: true, reason: 'Live publications are verified empty.'};
+    }
     if (rows[0]?.disabled === true && rows[0].enabled === false)
       return {ready: false, disabled: true, reason: 'Live is disabled in this scope.'};
     return rows[0]?.enabled === true ? {ready: true} : {ready: false, reason: 'Live has no currently enabled, checked stores in this scope.'};
