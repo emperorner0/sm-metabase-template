@@ -116,10 +116,20 @@ function finalQuery(recipe, sql, options) {
     const column = recipe.settings['scalar.field'].replaceAll('\\', '\\\\').replaceAll('`', '\\`');
     sql = `SELECT * FROM (\n${sql.trim().replace(/;$/, '')}\n) AS number_card\nWHERE number_card.\`${column}\` IS NOT NULL\n`;
   }
-  // A warehouse whose dictionary documents no experimental dataset installs no question that reads one;
-  // its coverage rows then match nothing, whichever dataset they name.
+  // The coverage list names a dataset, while a FROM clause names the full table.
+  // The standalone SQL verifier supplies one explicit dataset for all experimental inputs.
+  const datasetFor = name => options.datasets ? options.datasets.get(name) : options.experimentalDataset;
   return sql.replaceAll('METADATA', options.metadataDataset).replaceAll('DATASET', options.dataset)
-    .replaceAll('EXPERIMENTAL', options.experimentalDataset ?? options.dataset).replaceAll('REPORTING_TIME_ZONE', options.timeZone ?? 'UTC');
+    .replaceAll(/'EXPERIMENTAL\.(\w+)'/g, (_, name) => {
+      const dataset = datasetFor(name);
+      return dataset === null ? 'CAST(NULL AS STRING)' : `'${dataset ?? options.dataset}'`;
+    })
+    .replaceAll(/EXPERIMENTAL\.(\w+)/g, (_, name) => {
+      const dataset = datasetFor(name);
+      if (!dataset) throw new Error(`No unique dataset for ${name}.`);
+      return `${dataset}.${name}`;
+    })
+    .replaceAll('REPORTING_TIME_ZONE', options.timeZone ?? 'UTC');
 }
 
 /** The query a question installs with, its template tags unfilled (scripts/verify-sql.mjs fills them). */

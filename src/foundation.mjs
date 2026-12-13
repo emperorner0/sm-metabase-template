@@ -3,7 +3,7 @@ import {modelCard, metricCard, sharedSqlCard, snippetName} from './content.mjs';
 import {sqlExpression} from './catalog.mjs';
 import {reportingMoney} from './formats.mjs';
 import {filtersIn, dashboardParameters} from './filters.mjs';
-import {questions, dashboards, combinedDashboard, VALID_SALES_CHANNELS} from '../foundation/questions.mjs';
+import {questions, dashboards, combinedDashboard, VALID_SALES_CHANNELS, experimentalTables} from '../foundation/questions.mjs';
 
 const validSalesChannel = `sm_channel IN (${VALID_SALES_CHANNELS.map(channel => `'${channel}'`).join(', ')})`;
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -96,8 +96,11 @@ function placeFilters(layout, uses) {
 }
 
 // A question's own table and the tables it joins must be synced with the columns it reads.
-export function missingSource(question, tables, dataset) {
-  const synced = name => tables.find(t => t.schema === dataset && t.name === name && t.active !== false);
+export function missingSource(question, tables, dataset, datasets) {
+  const synced = name => {
+    const schema = experimentalTables.has(name) && datasets ? datasets.get(name) : dataset;
+    return schema && tables.find(t => t.schema === schema && t.name === name && t.active !== false);
+  };
   if (!synced(question.table)) return 'Source table is not synced in the selected dataset.';
   for (const [name, columns] of Object.entries(question.requires || {})) {
     const table = synced(name);
@@ -109,20 +112,11 @@ export function missingSource(question, tables, dataset) {
   return null;
 }
 
-/**
- * The dataset the data dictionary documents the `experimental` questions' tables in (the tenant's
- * experimental dataset), or null when it documents none of them, or them in several datasets.
- */
-export function experimentalDataset(dictionary) {
-  const tables = new Set(questions.filter(question => question.experimental).map(question => question.table));
-  const datasets = [...new Set(dictionary.filter(row => tables.has(row.table_name)).map(row => row.dataset_name))];
-  return datasets.length === 1 ? datasets[0] : null;
-}
-
 // Definition factories use the destination's own IDs. No exported Metabase IDs.
 export function definitions(catalog, tables, sql, options) {
   const hasRosterCalendar = !missingSource({table: 'dim_stores', requires: {dim_stores: ['sm_store_id','store_timezone']}}, tables, options.dataset);
-  const cardOptions = {...options, tables, hasRosterCalendar, money: reportingMoney(options.reportingCurrency)};
+  const {datasets = new Map()} = catalog;
+  const cardOptions = {...options, datasets, tables, hasRosterCalendar, money: reportingMoney(options.reportingCurrency)};
   const nodes = [];
   const unavailable = [...catalog.unavailable];
   for (const model of catalog.models) nodes.push({key: model.key, kind: 'card', dependencies: [],
@@ -146,10 +140,10 @@ export function definitions(catalog, tables, sql, options) {
       unavailable.push({name: question.name, reason: options.live?.reason ?? 'Live entitlement and cache policy have not been verified.'});
       continue;
     }
-    const dataset = question.metadata ? options.metadataDataset : question.experimental ? options.experimentalDataset : options.dataset;
+    const dataset = question.metadata ? options.metadataDataset : question.experimental ? datasets.get(question.table) : options.dataset;
     if (!dataset) { unavailable.push({name: question.name, reason: 'Source table is not published in this warehouse.'}); continue; }
     const table = tables.find(t => t.schema === dataset && t.name === question.table && t.active !== false);
-    const missing = missingSource(question, tables, dataset);
+    const missing = missingSource(question, tables, dataset, datasets);
     if (missing) { unavailable.push({name: question.name, reason: missing}); continue; }
     const required = [...new Set(Object.values(question.metrics || {}).flat())];
     if (!required.every(n => catalog.metrics.some(m => m.name === n && m.table === question.table))) {

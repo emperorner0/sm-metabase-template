@@ -64,7 +64,7 @@ delivers its tables, so a missing source never hides the others.
 | Fulfillment | Oldest outstanding Shopify orders, remaining units and waiting time, searchable by order and filtered by status or waiting time across every outstanding order, each linking to the order in the Shopify admin, beside full backlog counts, the Shopify updates they include and observed first-shipment timing by store-local creation day | `rpt_shopify_order_fulfillment` |
 | Inventory | Available units, out-of-stock positions and eligible positions; the lowest stock with on-hand, committed and incoming units, searchable by SKU or product and filtered by location (select a SKU to see it at every location); store–variant days of cover and upcoming renewal quantities against stock | `obt_inventory_positions` |
 | Customer service | Opened and closed tickets (spam excluded), full backlog by age, the oldest open tickets searchable by ID or subject and filtered by waiting time, priority, team or channel, first recorded agent response, resolution time for agent-handled tickets, single-message closure share and CSAT response rate | `obt_customer_support_tickets` |
-| Attribution | Primary channel coverage for every eligible order plus first- and last-touch journey credit where available | `fct_order_attribution_signals`, `obt_purchase_journeys_with_mta_models` |
+| Attribution | Primary labels on valid orders, online purchase cohorts, first, linear and last credit, order evidence and paid placements | `obt_orders`, `fct_order_attribution_signals`, `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily` |
 | Data | Source availability per store, source freshness, the published metric catalog and the field dictionary | `sm_metadata` |
 
 **Paid marketing** groups spend before limiting the detail table to 200 campaigns. Campaigns match by platform, account and campaign ID. Missing return or nonpositive spend in either period puts a campaign in “No comparison”. The first comparison sets the baseline. Returns use platform attribution.
@@ -155,10 +155,10 @@ explains each one.
    [Connect Metabase](https://sourcemedium.com/docs/onboarding/analytics-tools/connect-metabase),
    steps 1 to 3. Include every dataset name the key panel lists, separated by
    commas: the installer reads the metric catalog from the metadata dataset, and
-   Attribution’s first- and last-touch comparison reads purchase journeys from
-   the experimental dataset (the one the data dictionary documents them in,
-   usually `sm_experimental`). Without it, the plan lists that question as
-   unavailable.
+   Attribution reads purchase journeys and paid creative performance from
+   the dataset documented for each table, usually `sm_experimental`. If a
+   table is missing or its dataset is ambiguous, the plan lists the affected
+   questions as unavailable. Other reports remain available.
 4. **Node.js 22 or later** on the computer that runs the installer.
 
 The installer uses that existing Metabase connection. It needs a Metabase API

@@ -50,7 +50,8 @@ export async function seed(origin, password) {
   if (!sampleTable) throw new Error('Metabase did not sync the fixture filter fields.');
   const {nodes} = fixtureFoundation({database: database.id, asOf: '2026-10-01'});
   const combined = nodes.find(node => node.key === 'dashboard:foundation');
-  const layouts = dashboards();
+  // The seeded warehouse has no Live entitlement. Match the installed Core catalog.
+  const layouts = dashboards().filter(layout => layout.key !== 'dashboard:live');
   if (combined.layout.cards.length !== layouts.filter(d => d.combined !== false).flatMap(d => d.cards).length) throw new Error('Fixture catalog omitted foundation cards.');
   const ids = new Map();
   const cards = new Map();

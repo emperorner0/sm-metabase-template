@@ -227,8 +227,10 @@ function ageBands(queue) {
     queue_records: queue.filter(row => row.age_hours < limit && row.age_hours >= (bands[i - 1]?.[0] ?? 0)).length}))
     .filter(row => row.queue_records);
 }
-const channelOrders = [['Paid search', 231], ['Email', 189], ['Organic search', 156], ['Direct', 124], ['Paid social', 86], ['No primary channel', 12],['No signals',10],['Conflicting primary channels',4]];
+const channelOrders = [['Paid search', 231], ['Email', 189], ['Organic search', 156], ['Direct', 124], ['Paid social', 80], ['(other)', 6], ['No primary channel', 12],['No signals',10],['Conflicting primary channels',4]];
 const attributedOrders = channelOrders.reduce((total, [, orders]) => total + orders, 0);
+const assignedShare = channelOrders.slice(0,6).reduce((n,row)=>n+row[1],0)/attributedOrders;
+const placeholderShare = channelOrders.find(([name]) => name === '(other)')[1] / attributedOrders;
 const campaigns = platformRows.map((row, i) => ({
     campaign_name: ['Autumn collection','Everyday essentials','New arrivals'][i], ad_spend: row.ad_spend,
     ad_spend_difference:adSpend[i].value_difference, platform_roas:row.platform_roas, roas_difference:i ? .3 : -.35,
@@ -424,23 +426,25 @@ export const rows = {
       "first_reply_hours": 0.2
     }
   ],
-  "model_comparison": [
-    {
-      "channel": "Paid search",
-      "first_credit": 92,
-      "last_credit": 63
-    },
-    {
-      "channel": "Email",
-      "first_credit": 32,
-      "last_credit": 66
-    },
-    {
-      "channel": "Organic search",
-      "first_credit": 47,
-      "last_credit": 42
-    }
-  ],
+  journey_health:[{coverage:'Comparable',orders:180,share_of_total:.9,switched:30,returned:7},{coverage:'No linked journey',orders:20,share_of_total:.1,switched:0,returned:0}],
+  channel_roles:[
+    {channel:'Paid search',first_credit:120,linear_credit:110.5,last_credit:100,credit_change:-20,assists:4},
+    {channel:'Organic search',first_credit:60,linear_credit:69.5,last_credit:80,credit_change:20,assists:3}],
+  journey_paths:[
+    ['Paid search','Paid search',95,3,67,7],['Organic search','Organic search',55,4,29,10],
+    ['Paid search','Organic search',25,25,8,10],['Organic search','Paid search',5,5,2,1]
+  ].map(([opener,closer,orders,multiple_channels,same_day,after_week]) => ({opener,closer,orders,multiple_channels,same_day,after_week,measured:orders})),
+  journey_evidence:[
+    ['Paid search','Paid search',114,24,12],['Organic search','Organic search',60,11,3],
+    ['Direct','No linked journey',20,7,4],['(other)','Paid search',6,2,1]
+  ].map(([primary_label,discovery,orders,survey_orders,discount_orders],i) => ({primary_label,discovery,orders,survey_orders,discount_orders,order_key:'sample-'+i})),
+  paid_attribution:[
+    {platform:'Meta',campaign:'Summer',creative:'Tote in motion',credit_scope:'Ad',spend:900,platform_conversions:31,first_credit:22,linear_credit:19.5,last_credit:18},
+    {platform:'Google',campaign:'Brand',creative:'Store name',credit_scope:'Brand',spend:320,platform_conversions:25,first_credit:0,linear_credit:0,last_credit:0}],
+  model_comparison:[
+    {channel:'Paid search',first_credit:152,last_credit:119},
+    {channel:'Organic search',first_credit:85,last_credit:94},
+    {channel:'Paid social',first_credit:32,last_credit:56}],
   fulfillment_history: dates.map((snapshot_date,i) => ({snapshot_date,open_count:8 + i%5, observed_sources:1, period_sources:1, observed_utc:snapshot_date+' 08:00:00 UTC'})),
   support_history: dates.map((snapshot_date,i) => ({snapshot_date,open_count:12 + i%5, observed_sources:1, period_sources:1, observed_utc:snapshot_date+' 08:00:00 UTC'})),
   shipping_speed: [
@@ -461,6 +465,7 @@ export const rows = {
     "transit_hours": 39.2
   }
 ],
+  assignment_summary: [{assigned_share:assignedShare, placeholder_share:placeholderShare}],
   eligible_order_total: [{eligible_order_count: attributedOrders}],
   subscriptions: subscriptionDays,
   subscription_movement: [{end_date: dates.at(-1), compare_period_starts: 182, compare_period_cancellations: 91, compare_period_passive: 30, opening_active:openingSubscriptions,closing_active:active,period_passive:subscriptionDays.length,period_starts: subscriptionDays.reduce((n, d) => n + d.subscriptions_new, 0),
@@ -480,7 +485,7 @@ export const rows = {
   shopify_updates: [{updates_through: '28 Oct 08:00'}], customer_service: tickets, service_age: ageBands(tickets),
   ticket_arrivals: ticketArrivals,
   attribution: channelOrders.map(([marketing_channel, attributed_orders]) => ({
-    marketing_channel, attributed_orders, assigned_share:channelOrders.slice(0,5).reduce((n,row)=>n+row[1],0)/attributedOrders, eligible_order_count: attributedOrders, share_of_orders_shown: attributed_orders / attributedOrders,
+    marketing_channel, attributed_orders, placeholder_share:placeholderShare, assigned_share:assignedShare, eligible_order_count: attributedOrders, share_of_orders_shown: attributed_orders / attributedOrders,
   })),
   // Store 2 has only the core sources: its commerce sources need data or are awaiting a first
   // snapshot, and its purchase journeys are not published.
@@ -571,7 +576,7 @@ export const rows = {
   geography_trend: dates.map((date, i) => ({date, net_revenue: currentDays[i].net_revenue, orders: currentDays[i].summary_orders})),
   orders: dates.toReversed().map((date, i) => ({processed_at: date, order_name: '#' + (9310 - i), store_id: 'store-1', channel: channels[i % 4],
     order_type: 'One-time', payment_status: 'Paid', is_valid: true, cart_units: 2, net_revenue: 85 + 2 * i, source_medium: 'email', country: 'US', region: 'CA', order_key: 'sample-order-' + i})),
-  order_detail: [], order_attribution: [],
+  order_detail: [], order_attribution: [], journey_order: [],
   data_health: [['obt_orders', 'Order details'], ['rpt_ad_performance_daily', 'Daily advertising performance'],
     ['rpt_executive_summary_daily', 'Daily commerce summary']].map(([source_table, table_description]) => ({
     source_table, latest_data_date: dates.at(-1), fresh_within_14_days: true, table_description})),
@@ -617,6 +622,8 @@ for (const recipe of questions.filter(question => question.coverageTables)) {
 rows.module_availability = coverageRows(rows.module_availability);
 
 // PostgreSQL needs the output schema even when the default filters select zero rows.
+const evidenceFields = {evidence_group: 'text', evidence_source: 'text', source_priority: 'bigint', marketing_channel: 'text',
+    utm_source: 'text', utm_medium: 'text', inference_method: 'text'};
 export const emptyTypes = {
   retention_segments: {segment: 'text', customers: 'bigint'},
   order_detail: {
@@ -627,6 +634,5 @@ export const emptyTypes = {
     discount_codes: 'text', ships_to: 'text', source_medium: 'text', utm_campaign: 'text', is_valid: 'boolean',
     cancelled_at: 'timestamp', cancellation_reason: 'text', order_key: 'text'
   },
-  order_attribution: {evidence_group: 'text', evidence_source: 'text', source_priority: 'bigint', marketing_channel: 'text',
-    utm_source: 'text', utm_medium: 'text', inference_method: 'text'}
+  order_attribution: evidenceFields, journey_order: evidenceFields
 };
