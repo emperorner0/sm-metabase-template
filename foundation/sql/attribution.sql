@@ -36,6 +36,8 @@ WITH eligible AS (
  -- The rollup's group key is NULL, never a channel, so a real channel of the same name stays its own row.
  SELECT IF(channel_rank>95, NULL, marketing_channel) AS kept_channel, attributed_orders FROM ranked
 )
-SELECT COALESCE(kept_channel, 'All other channels') AS marketing_channel, SUM(attributed_orders) AS attributed_orders, SUM(SUM(attributed_orders)) OVER () AS eligible_order_count,
+SELECT REPLACE(COALESCE(kept_channel, 'All other channels'), '_', ' ') AS marketing_channel,
+ SAFE_DIVIDE(SUM(SUM(IF(kept_channel IN ('No signals','No primary channel','Conflicting primary channels'),0,attributed_orders))) OVER (),
+   SUM(SUM(attributed_orders)) OVER ()) AS assigned_share, SUM(attributed_orders) AS attributed_orders, SUM(SUM(attributed_orders)) OVER () AS eligible_order_count,
  SAFE_DIVIDE(SUM(attributed_orders),SUM(SUM(attributed_orders)) OVER ()) AS share_of_orders_shown
 FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders DESC, marketing_channel

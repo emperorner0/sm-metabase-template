@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rows} from '../scripts/ui-capture/rows.mjs';
 
+const sum = (entries, column) => Math.round(entries.reduce((n,r) => n + r[column], 0) * 100) / 100;
+
 test('the visual fixture shows the same period revenue in KPIs, comparisons and daily totals', () => {
   const [kpi] = rows.kpis;
   const periods = [kpi.net_revenue, kpi.compare_net_revenue, kpi.compare2_net_revenue];
@@ -14,7 +16,6 @@ test('the visual fixture shows the same period revenue in KPIs, comparisons and 
 });
 
 test('the visual breakdowns reconcile to their totals before formatting', () => {
-  const sum = (entries, column) => Math.round(entries.reduce((n,r) => n + r[column], 0) * 100) / 100;
   assert.equal(sum(rows.contributions, 'period_net_revenue'), rows.kpis[0].net_revenue);
   assert.equal(sum(rows.purchase_mix, 'net_revenue'), rows.kpis[0].net_revenue);
   assert.equal(sum(rows.geography, 'orders'), rows.geography_totals[0].orders);
@@ -27,6 +28,11 @@ test('the visual breakdowns reconcile to their totals before formatting', () => 
 });
 
 test('creative spend and counts agree for ads, formats and launch weeks', () => {
+  const [all, ...platforms] = rows.creative_coverage;
+  assert.equal(all.ad_platform, 'All platforms');
+  assert.deepEqual(platforms.map(r => r.ad_platform).sort(), [...new Set(rows.creatives.map(r => r.ad_platform))].sort());
+  for (const field of ['ad_spend', 'unlinked_spend'])
+    assert.equal(sum(platforms, field), all[field]);
   const total = rows.creative_totals[0];
   for (const parts of [rows.creatives, rows.creative_formats, rows.creative_launches]) {
     assert.equal(Math.round(parts.reduce((sum,row) => sum + row.ad_spend, 0)*100), Math.round(total.ad_spend*100));
@@ -54,6 +60,9 @@ test('the compact period card preserves both baseline changes for every measure'
 
 test('new and repeat purchases reconcile in whole orders and integer cents at both grains', () => {
   const cents = value => Math.round(value * 100);
+  assert.deepEqual(rows.purchase_mix.map(r => r.purchase_type),
+    ['New-customer orders', 'Repeat-customer orders', 'Unclassified balance']);
+  assert.equal(rows.purchase_mix[2].net_revenue_per_order, null);
   const [total, ...days] = rows.business;
   for (const row of rows.business) {
     assert.ok(Number.isInteger(row.new_orders) && Number.isInteger(row.repeat_orders));
@@ -141,4 +150,18 @@ test('support breakdowns reconcile to the observed arrivals and closures in the 
   const sum = (records, column) => records.reduce((n, row) => n + row[column], 0);
   assert.equal(sum(rows.service_quality,'closed_count'), sum(rows.closed_tickets,'closed_count'));
   assert.equal(sum(rows.first_reply,'opened_count'), sum(rows.ticket_arrivals,'tickets_received'));
+});
+
+test('campaign groups and same-age retention reconcile to the detail views', () => {
+  for (const group of rows.paid_movement) {
+    const detail = rows.paid_campaign.filter(row => row.review === group.review);
+    assert.equal(group.campaign_count, detail.length);
+    assert.equal(group.movement_spend, detail.reduce((total, row) => total + row.ad_spend, 0));
+  }
+  assert.equal(rows.paid_movement.reduce((n, group) => n + group.campaign_count, 0), rows.paid_campaign.length);
+  for (const row of rows.retention_month_one) {
+    const cohort = rows.retention_matrix.find(entry => entry.cohort === row.cohort);
+    assert.equal(row.retention_rate, cohort.rate_month_1);
+    assert.equal(row.gross_profit_lifetime_value, cohort.value_month_1);
+  }
 });

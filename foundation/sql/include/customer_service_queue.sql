@@ -17,7 +17,11 @@ SELECT ticket_id, COALESCE(NULLIF(TRIM(ticket_subject), ''), 'No subject') AS su
 FROM open_tickets
 -- The filters narrow every open ticket before the 100 oldest are kept, so a ticket beyond
 -- them can be found.
-WHERE TRUE [[AND priority = {{ticket_priority}}]] [[AND team = {{ticket_team}}]] [[AND channel = {{ticket_channel}}]]
+WHERE TRUE
+  [[AND (
+-- @include age_band
+  ) = {{ticket_waiting}}]]
+  [[AND priority = {{ticket_priority}}]] [[AND team = {{ticket_team}}]] [[AND channel = {{ticket_channel}}]]
   [[AND (ticket_id = TRIM({{ticket_search}})
     OR STRPOS(LOWER(IFNULL(ticket_subject, '')), LOWER(TRIM({{ticket_search}}))) > 0)]]
 ORDER BY ticket_created_at ASC NULLS LAST, sm_ticket_key, sm_store_id

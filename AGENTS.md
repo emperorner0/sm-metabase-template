@@ -58,9 +58,33 @@ this repository and source control, with restrictive permissions. Never put thei
 contents in chat, command arguments, URLs, logs, screenshots or commits. Do not
 dump database details, session properties or authentication responses. The
 installer uses the existing Metabase BigQuery connection and needs only a
-Metabase API key. SourceMedium key creation, replacement, revocation and IAM
-changes are outside this repository: hand them to the user, who does them in
-**Dashboards** (editors and admins).
+Metabase API key. For customer installs, editors and admins manage keys in
+**Dashboards**. Leave customer credentials and IAM changes to the user.
+
+### Maintainer release checks on DemoCo
+
+For the [disposable installs](CONTRIBUTING.md#live-metabase-check), use an
+existing approved test connection when available. Otherwise, with authorization
+to manage temporary DemoCo credentials:
+
+1. Confirm the active GCP account, list service accounts in `sm-democo` with
+   `gcloud iam service-accounts list`, and verify the dedicated live-test
+   identity can run BigQuery jobs and read the three demo datasets. Never use
+   a hosted app or backup identity. If the test identity or grants are missing,
+   get separate approval for the least-privilege IAM change.
+2. Inventory user-managed keys with `gcloud iam service-accounts keys list`.
+   A listed key cannot be downloaded again. Delete a previous test key only
+   when its exact ID is tied to a finished run and no consumer still needs it.
+   Preserve keys of uncertain ownership and report them.
+3. Install exit and signal cleanup before using `gcloud iam service-accounts
+   keys create` for the verified account. Use an explicit project and account,
+   a private temporary directory outside the checkout, and `umask 077`.
+   Track the returned key ID privately. Supply the JSON only to isolated
+   loopback Metabase instances with disposable storage and no credential logs.
+4. On success, failure or interruption, stop the instances, delete only the
+   run's key by ID with `gcloud iam service-accounts keys delete`, remove
+   local secret files and re-list keys to verify cleanup against the inventory.
+   Report unresolved cleanup immediately. Never rotate a serving key for a test.
 
 ## Start from scratch
 
