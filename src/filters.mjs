@@ -15,6 +15,7 @@ const text = {type: 'string/=', sectionId: 'string', isMultiSelect: false};
 const list = values => ({...text, values_query_type: 'list', values_source_type: 'static-list', values_source_config: {values}});
 // The open-record age bands foundation/sql/include/age_band.sql names, youngest first.
 export const AGE_BANDS = ['Under 1 day', '1–2 days', '2–3 days', '3–7 days', '7–30 days', '30–90 days', '90+ days', 'Age unknown'];
+const waiting = list(AGE_BANDS.map(band => [band, band]));
 // Last year, the Second comparison's default, matches the weekday for one day and the
 // calendar otherwise (foundation/sql/include/periods.sql); the next two are explicit.
 const comparisons = [['previous', 'Previous period'], ['last_year', 'Last year'], ['year', 'Same period last year'],
@@ -64,7 +65,7 @@ function registry({store, asOf}) {
     {id: 'product_rank', name: 'Rank by', variable: 'text', ...choice([['net_revenue', 'Net revenue'], ['units', 'Net units'],
       ['gross_profit', 'Product gross profit'], ['refunds', 'Refund amount'], ['refunded_units', 'Refunded units']], 'net_revenue')},
     {id: 'product_ranking', name: 'Ranking', variable: 'text', ...choice([['largest', 'Largest value'], ['gainers', 'Period gainers'],
-      ['decliners', 'Period decliners']], 'largest')},
+      ['decliners', 'Period decliners'], ['current','Selected period only'], ['prior','Comparison only']], 'largest')},
     {id: 'product_search', name: 'Find a product', variable: 'text', ...text},
     {id: 'acquisition', name: 'Segment cohorts by', variable: 'text', ...choice([['no_filters', 'All acquisition orders'],
       ['order_type_(sub_vs._one_time)', 'First-order type'], ['discount_code', 'Discount code'], ['source/medium', 'Source / medium'],
@@ -73,7 +74,8 @@ function registry({store, asOf}) {
     // Cohorts read one acquisition sales channel, never the shared Channel: clear, the first
     // valid channel the scoped stores have cohorts for (foundation/sql/include/acquisition.sql).
     {id: 'acquisition_channel', name: 'Acquisition sales channel', variable: 'text',
-      ...list(VALID_SALES_CHANNELS.map(c => [c, CHANNEL_NAMES[c]]))},
+      ...list(VALID_SALES_CHANNELS.filter(c => !["retail","wholesale","tiktok_shop"].includes(c)).map(c => [c, CHANNEL_NAMES[c]]))},
+    {id: 'cohort_age', name: 'Compare at age', variable: 'text', ...choice([['1', 'Month 1'], ['3', 'Month 3'], ['6', 'Month 6'], ['9', 'Month 9']], '1')},
     {id: 'cohorts', name: 'Chart cohorts', variable: 'text', ...choice([['latest', 'Latest 6'], ['earliest', 'Earliest 6']], 'latest')},
     {id: 'rate', name: 'Rate measure', variable: 'text', ...choice([['retention', 'Monthly retention'],
       ['second_purchase', 'Purchased a second time']], 'retention')},
@@ -89,7 +91,8 @@ function registry({store, asOf}) {
     {id: 'fulfillment_search', name: 'Find an open order', variable: 'text', ...text},
     {id: 'fulfillment_status', name: 'Fulfillment status', variable: 'text',
       ...list([['Unfulfilled', 'Unfulfilled'], ['Partially fulfilled', 'Partially fulfilled']])},
-    {id: 'waiting', name: 'Waiting', variable: 'text', ...list(AGE_BANDS.map(band => [band, band]))},
+    {id: 'waiting', name: 'Waiting', variable: 'text', ...waiting},
+    {id: 'ticket_waiting', name: 'Ticket age', variable: 'text', ...waiting},
     {id: 'ticket_search', name: 'Find a ticket', variable: 'text', ...text},
     {id: 'ticket_priority', name: 'Priority', variable: 'text', ...text},
     {id: 'ticket_team', name: 'Team', variable: 'text', ...text},

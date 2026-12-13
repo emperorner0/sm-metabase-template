@@ -35,6 +35,14 @@ test('every published format maps to Metabase formatting, and an unknown one for
   assert.deepEqual(modelColumnFormat(null), {});
 });
 
+test('the overall assignment rate appears only on its headline card', () => {
+  const questions = define(compiled());
+  const table = card(questions, 'question:attribution').visualization_settings;
+  const headline = card(questions, 'question:assigned_share').visualization_settings;
+  assert.equal(table['table.columns'].find(c => c.name === 'assigned_share').enabled, false);
+  assert.equal(headline['scalar.field'], 'assigned_share');
+});
+
 test('models carry each column\'s unit; store and channel stay categories', () => {
   const definition = define(compiled());
   const model = card(definition, 'model:rpt_executive_summary_daily');
@@ -71,6 +79,10 @@ test('every native output is a catalog metric, a declared unit or a dimension, a
   }
   const definition = define(compiled());
   const kpis = card(definition, 'question:kpis');
+  const trend = card(definition, 'question:trend');
+  for (const field of ['sku', 'period_presence', 'campaign_count', 'last_elapsed_month'])
+    assert.equal(setting(trend, field), undefined, field + ' should not rewrite unrelated cards');
+  assert.equal(setting(card(definition, 'question:product'), 'period_presence').column_title, 'Observed in');
   assert.deepEqual(setting(kpis, 'net_revenue'), {column_title: 'Net revenue', decimals: 2});
   assert.deepEqual(setting(kpis, 'mer'), {column_title: 'MER', decimals: 2});
   assert.deepEqual(setting(kpis, 'summary_orders'), {column_title: 'Orders'});
@@ -79,8 +91,8 @@ test('every native output is a catalog metric, a declared unit or a dimension, a
   // Changes are colored only where higher is better: spend and mixed-measure columns stay plain.
   const colored = key => (card(definition, `question:${key}`).visualization_settings['table.column_formatting'] || [])
     .map(rule => [rule.operator, rule.columns.join(',')]);
-  assert.deepEqual(colored('comparison'), [['>', 'net_revenue_change,summary_orders_change,mer_change'],
-    ['<', 'net_revenue_change,summary_orders_change,mer_change']]);
+  assert.deepEqual(colored('comparison'), [['>', 'net_revenue_change,net_revenue_difference'],
+    ['<', 'net_revenue_change,net_revenue_difference']]);
   assert.deepEqual(colored('stores'), [['>', 'net_revenue_change'], ['<', 'net_revenue_change']]);
   for (const key of ['paid_breakdown', 'deductions', 'product']) assert.deepEqual(colored(key), [], `${key} stays uncolored`);
   assert.equal(card(definition, 'question:geography_map').visualization_settings['table.column_formatting'], undefined);

@@ -22,25 +22,26 @@ totals AS (
   GROUP BY store_id, periods.position
 )
 SELECT
-  selection.store_id,
+  COALESCE(selection.store_id,stores.sm_store_id) AS store_id,
   stores.store_name,
   stores.brand_name,
   stores.logo_url,
   stores.store_currency,
   selection.net_revenue,
-  SAFE_DIVIDE(selection.net_revenue, comparison.net_revenue) - 1 AS net_revenue_change,
+-- @include net_revenue_change
+  AS net_revenue_change,
   selection.summary_orders,
   selection.net_revenue_per_summary_order,
   selection.ad_spend,
   selection.mer,
   selection.latest_date
-FROM totals selection
+FROM (SELECT * FROM totals WHERE position=1) selection CROSS JOIN selected dates
 LEFT JOIN totals comparison ON comparison.store_id = selection.store_id AND comparison.position = 2
-LEFT JOIN (
+FULL JOIN (
   SELECT sm_store_id, ANY_VALUE(store_name) AS store_name, ANY_VALUE(brand_name) AS brand_name,
     ANY_VALUE(store_logo_url) AS logo_url, ANY_VALUE(store_currency_code) AS store_currency
   FROM `DATASET.dim_stores`
   GROUP BY sm_store_id
 ) stores ON stores.sm_store_id = selection.store_id
-WHERE selection.position = 1
-ORDER BY selection.store_id
+ORDER BY IF(selection.latest_date IS NULL, 0, IF(selection.latest_date < dates.end_date,1,2)),
+  stores.store_currency, net_revenue_change ASC NULLS LAST, store_id

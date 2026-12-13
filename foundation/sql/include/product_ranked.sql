@@ -35,12 +35,16 @@ ranked AS (
     COALESCE(selection.image_url, comparison.image_url) AS image_url,
     COALESCE(selection.product_title, comparison.product_title) AS product_title,
     COALESCE(selection.variant_title, comparison.variant_title) AS variant_title,
+    CASE WHEN selection.product_key IS NULL THEN 'Comparison only'
+      WHEN comparison.product_key IS NOT NULL THEN 'Both periods'
+      WHEN flags.can_compare THEN 'Selected period only'
+      ELSE 'Selected period' END AS period_presence,
     CASE {{product_rank}}
-      WHEN 'units' THEN IFNULL(selection.units, 0)
-      WHEN 'gross_profit' THEN IFNULL(selection.product_gross_profit, 0)
-      WHEN 'refunds' THEN IFNULL(selection.refund_amount, 0)
-      WHEN 'refunded_units' THEN IFNULL(selection.refunded_units, 0)
-      ELSE IFNULL(selection.net_revenue, 0)
+      WHEN 'units' THEN selection.units
+      WHEN 'gross_profit' THEN selection.product_gross_profit
+      WHEN 'refunds' THEN selection.refund_amount
+      WHEN 'refunded_units' THEN selection.refunded_units
+      ELSE selection.net_revenue
     END AS value,
     CASE {{product_rank}}
       WHEN 'units' THEN comparison.units
@@ -58,8 +62,10 @@ ranked AS (
     ARRAY_CONCAT(IFNULL(selection.skus, []), IFNULL(comparison.skus, [])) AS skus
   FROM (SELECT * FROM lines WHERE position = 1) selection
   FULL JOIN (SELECT * FROM lines WHERE position = 2) comparison USING (product_key)
+  CROSS JOIN (SELECT COUNTIF(position = 2) > 0 AS can_compare FROM periods) flags
 ),
 shared AS (
-  SELECT *, SAFE_DIVIDE(value, SUM(value) OVER ()) AS share_of_total
+  SELECT *, value - compare_value AS value_difference,
+    IF(MIN(value) OVER () >= 0, SAFE_DIVIDE(value, SUM(value) OVER ()), NULL) AS share_of_total
   FROM ranked
 )

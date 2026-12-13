@@ -12,5 +12,5 @@ WITH channels AS (
   -- The rollup's group key is NULL, never a channel, so a real channel of the same name stays its own row.
   SELECT IF(channel_count > 100 AND channel_rank > 99, NULL, channel) AS kept_channel, channel_rank, first_credit, last_credit FROM ranked
 )
-SELECT COALESCE(kept_channel, 'All other channels') AS channel, SUM(first_credit) AS first_credit, SUM(last_credit) AS last_credit
+SELECT REPLACE(COALESCE(kept_channel, 'All other channels'), '_', ' ') AS channel, SUM(first_credit) AS first_credit, SUM(last_credit) AS last_credit
 FROM kept GROUP BY kept_channel ORDER BY MIN(channel_rank)
