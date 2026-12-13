@@ -1,4 +1,4 @@
-import {digest, definitionSource, marker, prose, cardContent, dashboardContent, recordedDashboardContents, placedContent, actionFor, scopeFor, withoutFieldTypes, ownershipMap} from './ownership.mjs';
+import {digest, definitionSource, marker, prose, cardContent, dashboardContent, dashboardMeta, recordedDashboardContents, placedContent, actionFor, scopeFor, withoutFieldTypes, ownershipMap} from './ownership.mjs';
 
 const list = value => Array.isArray(value) ? value : value.data;
 const dimensionSummary = dimensions => (dimensions ?? []).map(d => ({name: d.name, default: !!d.default}))
@@ -60,18 +60,23 @@ export async function newestRevision(api, id) {
 // still matches its record or its definition, which is every dashboard but the already
 // ambiguous ones.
 const INSTALLER_TRAILING_WRITES = 1;
+const INSTALLER_ARCHIVE_TRAILING_WRITES = 2;
 async function revisionVerdict(api, dashboard) {
   const saved = marker(dashboard.description);
-  if (!saved || saved.pending || dashboard.archived) return null;
-  const readings = [dashboardContent(dashboard), ...recordedDashboardContents(dashboard)];
+  if (!saved || saved.pending) return null;
+  const archivedLive = dashboard.archived && Number.isSafeInteger(saved.liveHome);
+  if (dashboard.archived && !archivedLive) return null;
+  const effective = archivedLive ? {...dashboard, collection_id: saved.liveHome} : dashboard;
+  const readings = [dashboardContent(effective), ...recordedDashboardContents(effective)];
   if (readings.some(c => digest(c) === saved.content)) return null;
   if (!Number.isSafeInteger(saved.revision)) return 'unrecorded';
   let revisions;
   try { revisions = await api('GET', `/api/revision?entity=dashboard&id=${dashboard.id}`); } catch { return 'unavailable'; }
   // Metabase keeps each object's newest 15 revisions, so a record that has dropped out of
   // the history sits behind at least that many writes: an edit.
+  const trailing = archivedLive ? INSTALLER_ARCHIVE_TRAILING_WRITES : INSTALLER_TRAILING_WRITES;
   const position = newestFirst(revisions).findIndex(r => r.id === saved.revision);
-  return position >= 0 && position <= INSTALLER_TRAILING_WRITES ? 'unedited' : 'edited';
+  return position >= 0 && position <= trailing ? 'unedited' : 'edited';
 }
 
 // Where every managed dashboard the plan compares sits in Metabase's revision history.
@@ -275,6 +280,8 @@ export function makePlan(definition, state, options) {
   const nodes = [collectionDefinition(options), ...definition.nodes];
   const ids = new Map([...state.owned].map(([key, value]) => [key, value.id]));
   const actions = [];
+  const isLive = key => key === 'dashboard:live' || key.startsWith('question:live_');
+  const liveCards = new Set([...state.owned].filter(([key]) => key.startsWith('question:live_')).map(([, card]) => card.id));
   for (const node of nodes) {
     const target = node.body(ids);
     const source = definitionSource(node, target);
@@ -284,9 +291,9 @@ export function makePlan(definition, state, options) {
     if (result.action === 'conflict' && node.kind === 'dashboard' && !existing.archived && marker(existing.description) &&
         !marker(existing.description).pending && matchesDefinition(existing, target, state)) {
       result = {action: 'update', reason: 'Content matches the definition; its ownership record is refreshed.'};
-    } else if (result.action === 'conflict' && node.kind === 'dashboard' && existing?._revision === 'unedited') {
+    } else if (result.action === 'conflict' && node.kind === 'dashboard' && !existing.archived && existing?._revision === 'unedited') {
       result = {action: 'update', reason: 'Not edited since its last install (it is still on the revision the installer recorded); Metabase rewrote its stored content.'};
-    } else if (result.action === 'conflict' && node.kind === 'dashboard' && REVISION_CONFLICTS[existing?._revision]) {
+    } else if (result.action === 'conflict' && node.kind === 'dashboard' && !existing.archived && REVISION_CONFLICTS[existing?._revision]) {
       result = {action: 'conflict', reason: REVISION_CONFLICTS[existing._revision]};
     }
     if (existing && !existing.archived && marker(existing.description)?.pending) {
@@ -299,6 +306,22 @@ export function makePlan(definition, state, options) {
       result = digest(withoutFieldTypes(current)) === digest(withoutFieldTypes(desired)) ? {action: 'resume'} :
         {action: 'conflict', reason: 'Incomplete content has changed; preserved.'};
     }
+    const saved = marker(existing?.description);
+    // Trash presents its own collection id, and archiving Live cards dissociates their dashcards on real Metabase.
+    // Only undo our own archive, in the original home, when content or revision history confirms no user edit.
+    if (isLive(node.key) && existing?.archived && Number.isSafeInteger(state.collectionId) && saved?.liveHome === state.collectionId &&
+        saved.scope === state.scope && saved.key === node.key && !saved.pending) {
+      const restored = {...existing, collection_id: saved.liveHome};
+      const readings = node.kind === 'dashboard' ? [contentOf(restored), ...recordedDashboardContents(restored)] : [contentOf(restored)];
+      const metaMatches = !saved.liveMeta || digest(dashboardMeta(existing)) === saved.liveMeta;
+      if (readings.some(c => digest(c) === saved.content) ||
+          (node.kind === 'dashboard' && existing._revision === 'unedited' && metaMatches)) {
+        result = {action: 'restore'};
+      }
+    }
+    if (node.key === 'dashboard:foundation' && !options.live?.ready && !options.live?.disabled &&
+        existing?.dashcards?.some(card => liveCards.has(card.card_id)))
+      result = {action: 'blocked', reason: 'Existing Live tab preserved until availability is verified.'};
     if (state.unmarked.has(node.key)) result = {action: 'conflict', reason: state.unmarked.get(node.key)};
     if (state.duplicate.has(node.key)) result = {action: 'conflict', reason: 'Duplicate managed identities; preserved.'};
     const blocked = ['collection:foundation', ...node.dependencies].some(key => key !== node.key && actions.some(a => a.key === key && ['conflict', 'blocked'].includes(a.action)));
@@ -312,7 +335,22 @@ export function makePlan(definition, state, options) {
     actions.push({key: node.key, kind: node.kind, source, id: existing?.id ?? null, changes,
       before: existing ? digest(contentOf(existing)) : null, ...result});
   }
-  const retained = [...state.owned.keys()].filter(key => !nodes.some(n => n.key === key));
+  if (options.live?.disabled === true) {
+    // Archive the dashboard before its cards. Never adopt a manual archive or an edited object.
+    for (const [key, object] of [...state.owned].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const saved = marker(object.description);
+      if (!isLive(key) || object.archived || !saved || saved.key !== key || saved.scope !== state.scope ||
+          saved.pending || object.collection_id !== state.collectionId || state.unmarked.has(key) || state.duplicate.has(key)) continue;
+      const before = digest(contentOf(object));
+      const readings = object._kind === 'dashboard' ? [contentOf(object), ...recordedDashboardContents(object)] : [contentOf(object)];
+      const unedited = readings.some(c => digest(c) === saved.content) ||
+        (object._kind === 'dashboard' && object._revision === 'unedited');
+      if (!unedited) continue;
+      actions.push({key, kind: object._kind, id: object.id, before, action: 'archive', source: saved.source,
+        changes: [{field: 'archived', before: false, after: true}]});
+    }
+  }
+  const retained = [...state.owned.keys()].filter(key => !actions.some(a => a.key === key));
   const review = {format: 1, target: {url: options.url, database: options.database, dataset: options.dataset,
     metadataDataset: options.metadataDataset, collection: options.collection, store: options.store || null, asOf: options.asOf},
     actions, unsupported: [...definition.unavailable.map(item => ({...item, kind: 'content'})),

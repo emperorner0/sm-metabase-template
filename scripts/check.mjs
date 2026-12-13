@@ -12,5 +12,8 @@ const run = args => spawnSync(process.execPath, args, {cwd: root, stdio: 'inheri
 let ok = true;
 for (const file of ['bin', 'src', 'foundation', 'scripts'].flatMap(files)) ok = run(['--check', file]) && ok;
 ok = run(['--test', ...files('tests').filter(f => f.endsWith('.test.mjs'))]) && ok;
+// Keep the offline SQL fixture complete even when Python's SQL lane is not run.
+ok = spawnSync(process.execPath, ['tests/installed-sql.mjs'],
+  {cwd: root, stdio: ['ignore', 'ignore', 'inherit']}).status === 0 && ok;
 console.log(ok ? 'check: passed' : 'check: FAILED');
 process.exitCode = ok ? 0 : 1;

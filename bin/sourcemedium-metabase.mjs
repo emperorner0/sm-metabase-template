@@ -3,7 +3,7 @@ import {readFile, writeFile, realpath, rename} from 'node:fs/promises';
 import {parseArgs} from 'node:util';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
-import {client, identifier, metabaseUrl, readStoreRoster, readWarehouse} from '../src/http.mjs';
+import {client, identifier, metabaseUrl, readStoreRoster, readWarehouse, readLiveCapability} from '../src/http.mjs';
 import {compileCatalog} from '../src/catalog.mjs';
 import {definitions, experimentalDataset, foundationSql} from '../src/foundation.mjs';
 import {formattingFor} from '../src/formats.mjs';
@@ -79,7 +79,8 @@ export async function main(argv = process.argv.slice(2)) {
   const warehouse = await readWarehouse(api, parsed.database, parsed.metadataDataset);
   // Re-read the roster on apply so changes to the store scope, currency or time zone invalidate a stale plan.
   const {stores, timeZone, reportingCurrency, unchecked} = await readStoreRoster(api, warehouse.tables, parsed);
-  const options = {...parsed, singleStore: stores === 1, timeZone, reportingCurrency,
+  const live = await readLiveCapability(api, warehouse.tables, parsed);
+  const options = {...parsed, live, singleStore: stores === 1, timeZone, reportingCurrency,
     experimentalDataset: experimentalDataset(warehouse.dictionary)};
   const catalog = compileCatalog(warehouse.rows, warehouse.tables, options.dataset, warehouse.dictionary);
   const formatting = {...formattingFor(catalog), reportingCurrency};
@@ -92,7 +93,7 @@ export async function main(argv = process.argv.slice(2)) {
     // Recovered IDs are saved before the plan, so apply reads the map this plan was made with.
     if (state.recovered?.length) await saveOwnership(options.ownershipFile, state.ownership);
     await writeFile(options.planFile, JSON.stringify(plan, null, 2) + '\n', {mode: 0o600});
-    const counts = Object.fromEntries(['create', 'update', 'resume', 'unchanged', 'conflict', 'blocked'].map(action => [action, plan.actions.filter(a => a.action === action).length]));
+    const counts = Object.fromEntries(['create', 'update', 'resume', 'archive', 'restore', 'unchanged', 'conflict', 'blocked'].map(action => [action, plan.actions.filter(a => a.action === action).length]));
     console.log(JSON.stringify({actions: counts, models: {available: catalog.models.length, unavailable: catalog.unavailable.length},
       unsupported: plan.unsupported.length, retained: plan.retained.length,
       formatting: {reportingCurrency, unformattedColumns: formatting.unformatted.reduce((n, m) => n + m.columns.length, 0),
