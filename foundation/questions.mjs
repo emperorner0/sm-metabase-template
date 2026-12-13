@@ -55,7 +55,7 @@ const SHIPPING = {[ORDERS]: ['order_shipping_country_code', 'order_shipping_stat
  * table its questions read, published or not, so every such table needs an entry here.
  */
 export const SOURCES = {
-  rpt_live_status: ["Live availability", "Live add-on"],
+  rpt_live_status: ["Live availability", "Live data"],
   rpt_live_orders_hourly: ["Live sales", "Shopify"],
   rpt_live_sessions_hourly: ["Live sessions", "GA4 or Elevar"],
   rpt_live_ad_performance_daily: ["Live spend", "your ad platforms"],
