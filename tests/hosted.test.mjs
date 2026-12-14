@@ -13,10 +13,12 @@ import {rows, paidRows, tables, foundationTables, options, fakeMetabase, documen
 
 // Hosted installs pass an ownership map (options.ownership; null before the first apply).
 const sql = foundationSql();
-const define = (data = rows, synced = tables) => ({...definitions(compileCatalog(data, synced, options.dataset, documented(synced)), synced, sql, options), unsupported: []});
+const define = (data = rows, synced = tables, settings = options) => ({
+  ...definitions(compileCatalog(data, synced, settings.dataset, documented(synced)), synced, sql, settings), unsupported: []});
 const full = () => define([...rows, ...paidRows], foundationTables);
 const writes = calls => calls.filter(c => c.method !== 'GET');
-const hosted = ownership => ({...options, ownership});
+const adminUrl = 'https://urchin-staging.sourcemedium.com/app/73f7a415-ec34-4da1-a122-4365d912b474/dashboard';
+const hosted = ownership => ({...options, ownership, adminUrl});
 const changed = actions => actions.filter(a => a.action !== 'unchanged');
 async function plan(m, d, ownership = null) {
   const state = await snapshot(m.api, hosted(ownership), d.nodes);
@@ -36,6 +38,51 @@ function copy(m, store, id, changes = {}) {
 }
 const marked = m => [...m.collections.values(), ...m.cards.values(), ...m.dashboards.values(), ...m.snippets.values()]
   .filter(o => marker(o.description)).map(o => marker(o.description).key).sort();
+
+test('only hosted dashboards get one admin link per populated tab, including untabbed views', async () => {
+  const m = fakeMetabase();
+  // An older hosted install has the same layout as a customer-run install.
+  const previous = await install(m, full());
+  const before = structuredClone(m.dashboards);
+  const d = define([...rows, ...paidRows], foundationTables, hosted(previous));
+  const updates = changed((await plan(m, d, previous)).plan.actions);
+  assert.equal(updates.length, before.size);
+  assert.ok(updates.every(a => a.kind === 'dashboard' && a.action === 'update'));
+  const map = await install(m, d, previous);
+  for (const [id, dashboard] of m.dashboards) {
+    const links = dashboard.dashcards.filter(c => c.card_id === null);
+    const tabs = dashboard.tabs.length ? dashboard.tabs.map(t => t.id) : [null];
+    assert.deepEqual(links.map(c => c.dashboard_tab_id), tabs);
+    for (const link of links) {
+      assert.equal(link.visualization_settings.virtual_card.display, 'text');
+      assert.equal(link.visualization_settings.text, `**[Open SourceMedium Admin ↗](${adminUrl})**`);
+      assert.equal(link.visualization_settings['dashcard.background'], false);
+      assert.deepEqual([link.row, link.size_y, link.parameter_mappings], [0, 1, []]);
+    }
+    assert.deepEqual(dashboard.dashcards.filter(c => c.card_id !== null),
+      before.get(id).dashcards.map(c => ({...c, row: c.row + 1})));
+  }
+  assert.deepEqual(changed((await plan(m, d, map)).plan.actions), []);
+});
+
+test('hosted refresh preserves distinct admin placements and respects edits to their text', async () => {
+  const m = fakeMetabase();
+  const d = define([...rows, ...paidRows], foundationTables, hosted(null));
+  const map = await install(m, d);
+  const node = d.nodes.find(n => n.key === 'dashboard:foundation');
+  const id = map.objects[node.key].id;
+  const links = () => m.dashboards.get(id).dashcards.filter(c => c.card_id === null);
+  const original = links().map(c => c.id);
+  assert.ok(original.length > 1);
+  node.layout.description += ' Updated description.';
+  const refreshed = await install(m, d, map);
+  assert.deepEqual(links().map(c => c.id), original);
+  const dashcards = structuredClone(m.dashboards.get(id).dashcards);
+  dashcards.find(c => c.card_id === null).visualization_settings.text = 'Our own link';
+  await m.api('PUT', '/api/dashboard/' + id, {dashcards});
+  const {plan: reviewed} = await plan(m, d, refreshed);
+  assert.equal(reviewed.actions.find(a => a.key === node.key).action, 'conflict');
+});
 
 test('a plan says whether each unsupported item is left-out content or a refused metric', async () => {
   const m = fakeMetabase();
@@ -205,7 +252,7 @@ test('a changed, foreign or invalid ownership map is refused before any write', 
 });
 
 // main() against the fake Metabase, as the hosted provisioner runs it.
-async function cli(m, folder, extra) {
+async function cli(m, folder, extra, env = {}) {
   const answer = objects => {
     const names = Object.keys(objects[0] ?? {});
     return {status: 'completed', data: {cols: names.map(name => ({name})), rows: objects.map(o => names.map(n => o[n] ?? null)), rows_truncated: false}};
@@ -226,7 +273,7 @@ async function cli(m, folder, extra) {
     };
     console.log = () => {};
     await main(['--url', options.url, '--database-id', '1', '--collection-id', '3', '--dataset', options.dataset,
-      '--metadata-dataset', options.metadataDataset, '--store', 'store-a', '--api-key-file', join(folder, 'token'), ...extra]);
+      '--metadata-dataset', options.metadataDataset, '--store', 'store-a', '--api-key-file', join(folder, 'token'), ...extra], env);
   } finally { globalThis.fetch = original.fetch; console.log = original.log; }
 }
 
@@ -242,10 +289,21 @@ test('the CLI saves the map apply records, and plans unchanged from it beside a 
     await cli(m, folder, ['--ownership-map', mapFile, '--apply', planFile]);
     const map = JSON.parse(await readFile(mapFile, 'utf8'));
     assert.equal(map.revision, 1);
+    const link = () => m.dashboards.get(map.objects['dashboard:foundation'].id).dashcards.find(c => c.card_id === null);
+    assert.equal(link().visualization_settings.text, '**[Open SourceMedium Admin ↗](https://urchin.sourcemedium.com/app)**');
     copy(m, 'cards', map.objects['question:kpis'].id);
     await cli(m, folder, ['--ownership-map', mapFile, '--plan', planFile]);
     assert.deepEqual(changed(JSON.parse(await readFile(planFile, 'utf8')).actions), []);
     assert.deepEqual(JSON.parse(await readFile(mapFile, 'utf8')), map);
+
+    const env = {SM_METABASE_ADMIN_URL: adminUrl};
+    const review = ['--ownership-map', mapFile, '--plan', planFile];
+    const apply = ['--ownership-map', mapFile, '--apply', planFile];
+    await assert.rejects(cli(m, folder, review, {SM_METABASE_ADMIN_URL: 'https://other.example/app'}), /SourceMedium admin/);
+    await cli(m, folder, review, env);
+    await assert.rejects(cli(m, folder, apply), /stale or modified/);
+    await cli(m, folder, apply, env);
+    assert.equal(link().visualization_settings.text, `**[Open SourceMedium Admin ↗](${adminUrl})**`);
     await assert.rejects(cli(m, folder, ['--ownership-map', join(folder, 'token'), '--plan', planFile]), /separate file/);
     await assert.rejects(cli(m, folder, ['--ownership-map', planFile, '--plan', planFile]), /separate file/);
   } finally { await rm(folder, {recursive: true}); }

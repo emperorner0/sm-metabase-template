@@ -239,6 +239,7 @@ export const contentOf = object => object._kind === 'dashboard' ? dashboardConte
 // How a dashboard card maps the dashboard's filters: to each template tag the card's
 // question consumes, as a field filter or a value.
 export function mappings(card, id, parameters) {
+  if (id === null) return []; // Native text cards have no query.
   return parameters.flatMap(p => {
     const questionParameter = card.parameters?.find(q => q.id === p.id);
     const tag = card.dataset_query.native?.['template-tags']?.[p.id];
@@ -255,7 +256,7 @@ export function mappings(card, id, parameters) {
 function matchesDefinition(existing, target, state) {
   const cards = new Map([...state.owned].filter(([, v]) => v._kind === 'card'));
   const {layout, cards: placements} = target;
-  if (placements.some(c => !cards.has(c.key) || cards.get(c.key).id !== c.card_id)) return false;
+  if (placements.some(c => c.card_id !== null && cards.get(c.key)?.id !== c.card_id)) return false;
   const defined = {name: layout.name, collection_id: state.collectionId ?? null, description: layout.description,
     parameters: layout.parameters, tabs: layout.tabs.map((name, position) => ({name, position})),
     dashcards: placements.map(c => ({card_id: c.card_id, row: c.row, col: c.col, size_x: c.size_x, size_y: c.size_y,

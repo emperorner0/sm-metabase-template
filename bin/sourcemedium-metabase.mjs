@@ -63,7 +63,7 @@ async function tokenFor(options) {
   } catch { throw new Error('Could not read the Metabase token file.'); }
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), env = process.env) {
   const parsed = argumentsFor(argv);
   const planPath = await resolved(parsed.planFile, 'plan file');
   const tokenPath = await realpath(parsed.tokenFile);
@@ -73,6 +73,11 @@ export async function main(argv = process.argv.slice(2)) {
       throw new Error('Use a separate file for the ownership map.');
     }
     parsed.ownership = await readOwnership(parsed.ownershipFile);
+    // Only the hosted installer supplies this value. Older provisioners use the generic entry.
+    parsed.adminUrl = env.SM_METABASE_ADMIN_URL ?? 'https://urchin.sourcemedium.com/app';
+    if (!/^https:\/\/urchin(?:-staging)?\.sourcemedium\.com\/app(?:\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/dashboard)?$/.test(parsed.adminUrl)) {
+      throw new Error('Expected a SourceMedium admin or workspace URL.');
+    }
   }
   const api = client(parsed.url, await tokenFor(parsed), {session: parsed.session});
   const sql = foundationSql();
