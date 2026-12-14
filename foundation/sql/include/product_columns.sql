@@ -1,5 +1,5 @@
   image_url,
-  product_title,
+  product_label AS product_title,
   variant_title,
   period_presence,
   CASE {{product_rank}}

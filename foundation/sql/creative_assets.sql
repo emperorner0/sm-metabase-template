@@ -11,6 +11,12 @@ WITH inventory AS (
     sm_ad_creative_asset_key
   FROM `DATASET.rpt_ad_creative_assets`
   WHERE TRUE [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{asset_role}}]]
+), candidates AS (
+  -- Every creative contributes at least one row. Keep all placements for the first
+  -- 500 creatives before grouping assets, including the entire last creative.
+  SELECT * FROM inventory
+  WHERE TRUE [[AND CONCAT(ad_platform, '/', creative_id) = {{asset_creative}}]]
+  QUALIFY DENSE_RANK() OVER (ORDER BY store_id, ad_platform, creative_id) <= 500
 )
 -- The table has a row per ad carrying the asset, and a creative can run in many ads: one row
 -- per asset as it shows, with how many ads carry it and every placement value those ads report.
@@ -19,8 +25,7 @@ SELECT store_id, ad_platform, creative_id, asset_role, image_url, video_url, ass
   STRING_AGG(DISTINCT asset_pinned_position, ', ' ORDER BY asset_pinned_position) AS asset_pinned_position,
   STRING_AGG(DISTINCT asset_performance_label, ', ' ORDER BY asset_performance_label) AS asset_performance_label,
   STRING_AGG(DISTINCT asset_status, ', ' ORDER BY asset_status) AS asset_status
-FROM inventory
-WHERE TRUE [[AND CONCAT(ad_platform, '/', creative_id) = {{asset_creative}}]]
+FROM candidates
 GROUP BY store_id, ad_platform, creative_id, asset_role, image_url, video_url, asset_text, destination_url, asset_video_id, asset_id
 ORDER BY store_id, ad_platform, creative_id, asset_role, MIN(sm_ad_creative_asset_key)
 LIMIT 500

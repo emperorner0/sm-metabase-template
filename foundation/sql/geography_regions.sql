@@ -15,7 +15,7 @@ located AS (
 regions AS (
   SELECT position, country, region, COUNTIF(sm_order_key IS NOT NULL) AS orders, SUM(order_net_revenue) AS net_revenue
   FROM located
-  WHERE TRUE [[AND country = UPPER(TRIM({{country}}))]]
+  WHERE TRUE [[AND UPPER(country) = UPPER(TRIM({{country}}))]]
   GROUP BY position, country, region
 )
 SELECT

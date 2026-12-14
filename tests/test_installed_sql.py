@@ -179,6 +179,16 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([(r["period"], r["ad_spend"]) for r in rows],
                          [("Selected period total", 40), ("2020-10-13", 10), ("2020-10-12", 30)])
 
+    def test_balance_is_not_a_purchase_population(self):
+        self.db.execute("""
+          UPDATE tenant_sm_transformed_v2.rpt_executive_summary_daily
+          SET new_customer_order_net_revenue=110, new_customer_order_count=2 WHERE date=DATE '2020-10-12'
+        """)
+        first, _, balance = query(self.db, "purchase_mix")
+        self.assertAlmostEqual(first["net_revenue_per_order"], 140/3)
+        self.assertEqual((balance["net_revenue"], balance["summary_orders"]), (-20, 1))
+        self.assertIsNone(balance["net_revenue_per_order"])
+
     def test_period_values_and_changes(self):
         rows = query(self.db, "comparison")
         self.assertEqual((rows[1]["net_revenue_difference"],rows[1]["volume_effect"],rows[1]["value_effect"]), (40,-40,80))
@@ -325,11 +335,15 @@ class InstalledSql(unittest.TestCase):
           CREATE TABLE tenant_sm_transformed_v2.rpt_ad_performance_daily AS
           SELECT day::date AS date, 'meta_ads' AS source_system, 'a' AS ad_account_id, 'store' AS sm_store_id,
             i::varchar AS ad_campaign_id,'shared' AS ad_campaign_name,spend AS ad_spend,
+            'prospecting' AS ad_campaign_type, 'search' AS ad_campaign_tactic,
             revenue AS ad_platform_reported_revenue,1 AS ad_platform_reported_conversions,3 AS ad_clicks,10 AS ad_impressions
           FROM (VALUES ('2020-10-10',5,20), ('2020-10-12',10,25)) t(day,spend,revenue)
           CROSS JOIN range(201) AS ids(i)
         """)
         self.assertEqual(len(query(self.db,"paid_campaign")),200)
+        campaign_rows = query(self.db, "paid_breakdown", breakdown="'campaign'")
+        self.assertEqual(len({x["name"] for x in campaign_rows}), 10)
+        self.assertTrue(all(x["name"].startswith("shared · meta_ads / ") for x in campaign_rows))
         [group] = query(self.db,"paid_movement")
         self.assertEqual((group["review"],group["campaign_count"],group["movement_spend"]),("Spend up, return down",201,2010))
 
@@ -455,7 +469,17 @@ class InstalledSql(unittest.TestCase):
                           ("title", None, "Hello", 3, "ACTIVE"), ("title", None, "Hi there", 1, "ACTIVE")])
         group, = query(self.db, "creative_assets", asset_creative="'Google/group'")
         self.assertEqual((group["asset_text"], group["ads"], group["asset_pinned_position"]), ("Hello", None, "HEADLINE_1"))
+        # A narrow selection must precede the 500-creative bound.
         self.assertEqual(len(query(self.db, "creative_assets")), 4)
+
+        self.db.execute("""
+          INSERT INTO tenant_sm_transformed_v2.rpt_ad_creative_assets
+          SELECT * EXCLUDE (i) REPLACE (i::varchar AS ad_creative_id)
+          FROM tenant_sm_transformed_v2.rpt_ad_creative_assets CROSS JOIN range(501) t(i)
+          WHERE ad_creative_id = 'group'
+        """)
+        self.assertEqual(len(query(self.db, "creative_assets")), 500)
+        self.assertEqual(query(self.db, "creative_assets", asset_creative="'Meta/shared'"), shared)
 
     def test_default_acquisition_segments(self):
         self.db.execute("""
@@ -559,6 +583,30 @@ class InstalledSql(unittest.TestCase):
         loss = next(row for row in profit if row["product_title"] == "Daily blend")
         self.assertEqual(loss["value_difference"], -5)
         self.assertIsNone(loss["value_change"])
+
+        self.db.execute("UPDATE tenant_sm_transformed_v2.obt_order_lines SET product_title='Daily blend' WHERE product_id='p2'")
+        self.assertEqual([r["product_title"] for r in explore()][:2],
+                         ["Daily blend · shopify / p1", "Daily blend · shopify / p2"])
+        self.assertEqual(explore("'p2'")[0]["product_title"], "Daily blend · shopify / p2")
+
+    def test_product_day_join_counts_only_selected_dates_across_years(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_order_lines AS
+          SELECT day::timestamp AS order_processed_at_local_datetime, TRUE AS is_order_sm_valid,
+                 revenue AS order_line_net_revenue, 1 AS order_line_net_quantity
+          FROM (VALUES ('2019-12-31', 5), ('2020-01-02', 6), ('2020-12-28', 1),
+                       ('2020-12-30', 2), ('2020-12-31', 10), ('2021-01-01', 20),
+                       ('2021-01-02', 30), ('2021-01-03', 40)) t(day, revenue)
+        """)
+        [continuous] = query(self.db, "product_totals",
+                             date="selected_calendar.date BETWEEN DATE '2020-12-31' AND DATE '2021-01-02'")
+        self.assertEqual((continuous["net_revenue"], continuous["units"]), (60, 3))
+        self.assertEqual((continuous["compare_net_revenue"], continuous["compare2_net_revenue"]), (3, 11))
+        [split] = query(self.db, "product_totals",
+                        date="selected_calendar.date IN (DATE '2020-12-31', DATE '2021-01-02')")
+        self.assertEqual((split["net_revenue"], split["units"]), (40, 2))
+        self.assertIsNone(split["compare_net_revenue"])
+        self.assertIsNone(split["compare2_net_revenue"])
 
     def test_subscription_movements_include_passive_endings(self):
         self.db.execute("""
@@ -901,6 +949,39 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([r["tickets_received"] for r in query(self.db, "ticket_arrivals", date=created)], [2])
         [reply] = query(self.db, "first_reply", date=created)
         self.assertEqual((reply["opened_count"], reply["replied_count"]), (2, 0))
+
+    def test_subscription_list_uses_the_published_day_across_fall_back(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_subscriptions AS
+          SELECT store AS sm_store_id, id AS subscription_id, 'active' AS subscription_status,
+                 created::timestamptz AS subscription_created_at, signup::date AS subscription_created_date
+          FROM (VALUES ('west','before','2020-11-01 06:59:59Z','2020-10-31'),
+                       ('west','first','2020-11-01 07:00:00Z','2020-11-01'),
+                       ('west','last','2020-11-02 07:59:59Z','2020-11-01'),
+                       ('utc','next','2020-11-02 07:59:59Z','2020-11-02'),
+                       ('west','after','2020-11-02 08:00:00Z','2020-11-02')) t(store,id,created,signup)
+        """)
+        rows = query(self.db, "subscription_list", date="subscription_created_date = DATE '2020-11-01'")
+        self.assertEqual([row["subscription_id"] for row in rows], ["last", "first"])
+
+    def test_us_region_names_and_postal_codes_collapse_only_within_the_us(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_orders AS
+          SELECT country AS order_shipping_country_code, region AS order_shipping_state, 'k' AS sm_order_key,
+                 10 AS order_net_revenue, TRUE AS is_order_sm_valid, DATE '2020-10-12' AS date,
+                 TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at_local_datetime
+          FROM (VALUES ('US','Puerto Rico'), ('US','PR'), ('US','US-PR'), ('PR','Puerto Rico'),
+                       ('US','Armed Forces Europe'), ('US','AE'), ('US','N.Y.'), ('US','NY')) t(country,region)
+        """)
+        states = query(self.db, "geography_states")
+        self.assertEqual({x["region"]: x["orders"] for x in states}, {"PR": 3, "AE": 2, "NY": 2})
+        [day] = query(self.db, "geography_trend", country="'US'", region="'N.Y.'")
+        self.assertEqual(day["orders"], 2)
+        for region in ["'pr'", "'US-PR'", "'Puerto Rico'"]:
+            [day] = query(self.db, "geography_trend", country="'US'", region=region)
+            self.assertEqual(day["orders"], 3)
+        [day] = query(self.db, "geography_trend", country="'PR'", region="'Puerto Rico'")
+        self.assertEqual(day["orders"], 1)
 
     def test_shipping_speed_uses_the_stores_own_creation_day(self):
         self.db.execute("""

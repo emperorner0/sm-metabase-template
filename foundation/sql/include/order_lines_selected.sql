@@ -5,3 +5,12 @@ published AS (
   WHERE {{date}}
 ),
 -- @include selected_period
+-- @include periods
+-- Expand the small calendar side of the join so BigQuery can match order lines by
+-- day instead of comparing every row to each range. Bound each array to one year.
+product_days AS (
+  SELECT position, start_date, included_date
+  FROM period_ranges
+  CROSS JOIN UNNEST(GENERATE_ARRAY(EXTRACT(YEAR FROM range_start), EXTRACT(YEAR FROM range_end))) year
+  CROSS JOIN UNNEST(GENERATE_DATE_ARRAY(GREATEST(range_start, DATE(year, 1, 1)), LEAST(range_end, DATE(year, 12, 31)))) included_date
+),

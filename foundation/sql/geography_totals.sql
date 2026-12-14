@@ -22,7 +22,8 @@ totals AS (
         THEN REGEXP_CONTAINS(region, r'^[A-Z]{2}$') ELSE REGEXP_CONTAINS(country, r'^[A-Z]{2}$') END),
       COUNTIF(sm_order_key IS NOT NULL)) AS mapped_coverage
   FROM located
-  WHERE TRUE [[AND country = UPPER(TRIM({{country}}))]] [[AND region = UPPER(TRIM({{region}}))]]
+  WHERE TRUE
+-- @include destination_filters
   GROUP BY position
 )
 SELECT
