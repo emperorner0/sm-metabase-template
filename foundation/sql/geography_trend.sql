@@ -10,6 +10,7 @@ WITH located AS (
 )
 SELECT date, SUM(order_net_revenue) AS net_revenue, COUNTIF(sm_order_key IS NOT NULL) AS orders
 FROM located
-WHERE TRUE [[AND country = UPPER(TRIM({{country}}))]] [[AND region = UPPER(TRIM({{region}}))]]
+WHERE TRUE
+-- @include destination_filters
 GROUP BY date
 ORDER BY date

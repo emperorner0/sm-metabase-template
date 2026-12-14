@@ -29,6 +29,11 @@ test('commerce comparisons bind the date picker to calendar days and keep the or
     assert.equal(native['template-tags'].date.alias, 'selected_calendar.date');
     assert.ok(native.query.includes(') selected_calendar'));
   }
+  // The signup day is published by subscriptions and can differ from the dashboard time zone.
+  const list = cards.find(node => node.key === 'question:subscription_list').body(new Map()).dataset_query.native;
+  const signups = foundationTables.find(t => t.name === 'obt_subscriptions').fields.find(f => f.name === 'subscription_created_date');
+  assert.equal(list['template-tags'].date.dimension[1], signups.id);
+  assert.equal(list['template-tags'].date.alias, undefined);
   // The orders headline filters its own column, so it reads only the selected dates.
   const total = cards.find(node => node.key === 'question:eligible_order_total').body(new Map()).dataset_query.native;
   assert.equal(total['template-tags'].date.alias, undefined);

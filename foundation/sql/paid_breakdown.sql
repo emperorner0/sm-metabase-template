@@ -25,7 +25,8 @@ spend AS (
   GROUP BY periods.position, breakdown_key
 )
 SELECT
-  selection.name,
+  IF({{breakdown}} = 'campaign' AND COUNT(*) OVER (PARTITION BY selection.name) > 1,
+    CONCAT(selection.name, ' · ', selection.breakdown_key), selection.name) AS name,
   selection.ad_spend,
   SAFE_DIVIDE(selection.ad_spend, SUM(selection.ad_spend) OVER ()) AS share_of_spend,
   comparison.ad_spend AS compare_ad_spend,
@@ -34,5 +35,5 @@ SELECT
 FROM spend selection
 LEFT JOIN spend comparison ON comparison.position = 2 AND comparison.breakdown_key = selection.breakdown_key
 WHERE selection.position = 1
-ORDER BY selection.ad_spend DESC, selection.name
+ORDER BY selection.ad_spend DESC, selection.name, selection.breakdown_key
 LIMIT 10

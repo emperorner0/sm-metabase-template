@@ -29,7 +29,7 @@ SELECT
   selection.purchase_type,
   selection.net_revenue,
   selection.summary_orders,
-  SAFE_DIVIDE(selection.net_revenue, selection.summary_orders) AS net_revenue_per_order,
+  IF(selection.position = 3, NULL, SAFE_DIVIDE(selection.net_revenue, selection.summary_orders)) AS net_revenue_per_order,
   comparison.net_revenue AS compare_net_revenue,
   selection.net_revenue - comparison.net_revenue AS net_revenue_difference
 FROM items selection

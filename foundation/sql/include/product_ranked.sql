@@ -2,7 +2,6 @@
 -- with the Rank by value of each. Share of total is against every product, whatever a
 -- question then keeps. The question supplies WITH before this and selects from shared.
 -- @include order_lines_selected
--- @include periods
 lines AS (
   SELECT
     periods.position,
@@ -24,9 +23,9 @@ lines AS (
     SUM(order_line_quantity) AS ordered_units,
     COUNTIF(order_line_id IS NOT NULL AND order_line_product_cost IS NULL) AS missing_cost_lines,
     COUNTIF(order_line_id IS NOT NULL AND order_line_product_cost = 0) AS zero_cost_lines
-  FROM period_ranges periods
+  FROM product_days periods
   JOIN `DATASET.obt_order_lines`
-    ON DATE(`DATASET.obt_order_lines`.order_processed_at_local_datetime) BETWEEN periods.range_start AND periods.range_end
+    ON DATE(`DATASET.obt_order_lines`.order_processed_at_local_datetime) = periods.included_date
   WHERE periods.position IN (1, 2) AND is_order_sm_valid = TRUE [[AND {{channel}}]] [[AND {{store}}]]
   GROUP BY periods.position, product_key
 ),
@@ -66,6 +65,8 @@ ranked AS (
 ),
 shared AS (
   SELECT *, value - compare_value AS value_difference,
+    IF(COUNT(*) OVER (PARTITION BY product_title, variant_title) > 1,
+      CONCAT(COALESCE(product_title, 'Untitled'), ' · ', product_key), COALESCE(product_title, product_key)) AS product_label,
     IF(MIN(value) OVER () >= 0, SAFE_DIVIDE(value, SUM(value) OVER ()), NULL) AS share_of_total
   FROM ranked
 )

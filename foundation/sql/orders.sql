@@ -34,7 +34,7 @@ SELECT
   order_key
 FROM located
 WHERE ({{population}} = 'all' OR is_valid)
-  [[AND country = UPPER(TRIM({{country}}))]] [[AND region = UPPER(TRIM({{region}}))]]
+-- @include destination_filters
   [[AND (STARTS_WITH(LOWER(order_name), LOWER(TRIM({{order_search}})))
     OR STARTS_WITH(LOWER(order_name), CONCAT('#', LOWER(TRIM({{order_search}}))))
     OR CAST(order_number AS STRING) = TRIM({{order_search}})
