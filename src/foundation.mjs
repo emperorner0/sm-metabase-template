@@ -3,7 +3,7 @@ import {modelCard, metricCard, sharedSqlCard, snippetName} from './content.mjs';
 import {sqlExpression} from './catalog.mjs';
 import {reportingMoney} from './formats.mjs';
 import {filtersIn, dashboardParameters} from './filters.mjs';
-import {questions, dashboards, combinedDashboard, VALID_SALES_CHANNELS, experimentalTables} from '../foundation/questions.mjs';
+import {questions, dashboards, combinedDashboard, withAdminLink, VALID_SALES_CHANNELS, experimentalTables} from '../foundation/questions.mjs';
 
 const validSalesChannel = `sm_channel IN (${VALID_SALES_CHANNELS.map(channel => `'${channel}'`).join(', ')})`;
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -189,8 +189,11 @@ export function definitions(catalog, tables, sql, options) {
     // Apply follows this order, so a dashboard a click opens must already have its ID.
     if (targets.some(key => layouts.findIndex(l => l.key === key) >= index)) throw new Error(`${layout.key} links to a later dashboard.`);
     nodes.push({key: layout.key, kind: 'dashboard', dependencies: [...layout.cards.map(c => c.key), ...targets], layout,
-      body: ids => ({layout, cards: layout.cards.map(({clicks, hideWhenEmpty, ...c}) => ({...c, card_id: ids.get(c.key) || 0,
-        visualization_settings: {...clickSettings({clicks}, layout.parameters, layouts, ids), ...(hideWhenEmpty ? {'card.hide_empty': true} : {})}}))})});
+      body: ids => {
+        const cards = layout.cards.map(({clicks, hideWhenEmpty, ...c}) => ({...c, card_id: ids.get(c.key) || 0,
+          visualization_settings: {...clickSettings({clicks}, layout.parameters, layouts, ids), ...(hideWhenEmpty ? {'card.hide_empty': true} : {})}}));
+        return {layout, cards: options.adminUrl ? withAdminLink(cards, options.adminUrl) : cards};
+      }});
   }
   return {nodes, unavailable};
 }

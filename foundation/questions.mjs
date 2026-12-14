@@ -1114,6 +1114,16 @@ for (const report of reportLayouts) {
   report.cards.push(...coverageCards);
 }
 
+// Add navigation after unavailable reports and empty tabs have been removed.
+// A native text card takes one grid row and has no saved question or filters.
+export function withAdminLink(cards, adminUrl) {
+  const tabs = [...new Set(cards.map(card => card.tab))];
+  const links = tabs.map(tab => ({tab, card_id: null, row: 0, col: 0, size_x: 24, size_y: 1,
+    visualization_settings: {virtual_card: {display: 'text', visualization_settings: {}},
+      'dashcard.background': false, 'text.align_vertical': 'middle', text: `**[Open SourceMedium Admin ↗](${adminUrl})**`}}));
+  return [...links, ...cards.map(card => ({...card, row: card.row + 1}))];
+}
+
 export function dashboards() {
   return reportLayouts;
 }
