@@ -167,6 +167,25 @@ class InstalledSql(unittest.TestCase):
         self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
 
 
+    def test_a_comparison_that_begins_before_a_store_has_data_is_not_comparable(self):
+        # Store two begins on Oct 11, inside the previous period (Oct 10-11): it has rows on both
+        # sides, but its Oct 10 would count as zero and read as growth.
+        fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
+        self.db.execute(f"""INSERT INTO {fact} (sm_store_id,date,sm_channel,order_net_revenue,order_count,ad_spend)
+            VALUES ('two','2020-10-11','online_dtc',40,4,5), ('two','2020-10-12','online_dtc',50,5,5)""")
+        _, previous, _ = query(self.db, "comparison")
+        self.assertIn("store coverage", previous["period"])
+        self.assertEqual(previous["period_net_revenue"], 120)
+        self.assertIsNone(previous["net_revenue_change"])
+        self.assertIsNone(query(self.db, "kpis")[0]["compare_net_revenue"])
+        self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
+        # Data from the comparison's first day on compares as before.
+        self.db.execute(f"UPDATE {fact} SET date = '2020-10-10' WHERE sm_store_id='two' AND date='2020-10-11'")
+        _, previous, _ = query(self.db, "comparison")
+        self.assertEqual(previous["period"], "Previous 2 days")
+        self.assertEqual(previous["net_revenue_difference"], 170 - 120)
+        self.assertEqual(query(self.db, "kpis")[0]["compare_net_revenue"], 120)
+
     def test_revenue_changes_compare_every_published_day_and_skip_unchanged_ones(self):
         # Oct 11 is published, with sales only outside the selected channel: Oct 13 compares with zero.
         fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
@@ -408,12 +427,14 @@ class InstalledSql(unittest.TestCase):
         self.db.execute(f"""
           DELETE FROM {table};
           INSERT INTO {table} (date, sm_channel, order_net_revenue, order_count, ad_spend, website_sessions)
-          VALUES ('2020-10-08','online_dtc',20,2,10,3),
+          VALUES ('2020-10-01','online_dtc',0,0,0,0),
+                 ('2020-10-08','online_dtc',20,2,10,3),
                  ('2020-10-12','online_dtc',NULL,NULL,NULL,NULL),
                  ('2020-10-14','online_dtc',90,2,30,4),
                  ('2020-10-14','excluded',1000,90,15,20),
                  ('2020-10-15','online_dtc',30,4,0,2)
         """)
+        # Oct 1: the store's data begins before the previous period (Oct 5-10), so it compares.
         dates = "selected_calendar.date BETWEEN DATE '2020-10-11' AND DATE '2020-10-16'"
         # Unknown store IDs cannot establish a match even when both periods contain data.
         unidentified = query(self.db, "trend", date=dates, trend_values="'daily'")
@@ -438,10 +459,12 @@ class InstalledSql(unittest.TestCase):
         self.db.execute(f"""
           DELETE FROM {table};
           INSERT INTO {table} (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend, website_sessions)
-          VALUES ('one','2020-09-30','online_dtc',5,1,0,1), ('one','2020-10-01','online_dtc',10,1,0,1),
+          VALUES ('one','2020-08-31','online_dtc',0,0,0,0),
+                 ('one','2020-09-30','online_dtc',5,1,0,1), ('one','2020-10-01','online_dtc',10,1,0,1),
                  ('one','2020-10-31','online_dtc',50,1,0,1), ('one','2020-11-01','online_dtc',20,1,0,1),
                  ('one','2020-11-30','online_dtc',30,1,0,1)
         """)
+        # Aug 31: the store's data begins before every comparison here, so each one compares.
         def trend(month, values):
             return query(self.db, "trend", date=f"selected_calendar.date BETWEEN DATE '{month}-01' AND LAST_DAY(DATE '{month}-01')",
                          trend_values=f"'{values}'")
