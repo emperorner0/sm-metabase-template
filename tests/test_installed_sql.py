@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import unittest
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -276,7 +277,11 @@ class InstalledSql(unittest.TestCase):
         """)
         # Mid-day on Oct 14, a period to date ends on Oct 13: today's partial spend is left out.
         rows = query(self.db, "paid_trend", clock="2020-10-14T12:00:00Z", date="date >= DATE '2020-10-11'", paid_metric="'spend'")
-        self.assertEqual([(str(r["period"])[:10], r["value"]) for r in rows], [("2020-10-12", 10), ("2020-10-13", 20)])
+        self.assertEqual([(r["period"], r["value"]) for r in rows], [(date(2020, 10, 12), 10), (date(2020, 10, 13), 20)])
+        # A week the dates only partly cover keeps its date on the axis and holds only the selected days.
+        week = query(self.db, "paid_trend", grain="'week'", date="date BETWEEN DATE '2020-10-13' AND DATE '2020-10-14'",
+                     paid_metric="'spend'")
+        self.assertEqual([(r["period"], r["value"]) for r in week], [(date(2020, 10, 12), 60)])
 
     def test_balance_is_not_a_purchase_population(self):
         self.db.execute("""
@@ -1212,6 +1217,45 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual((desk["channel"], desk["opened_count"], desk["replied_count"]), ("Email", 6, 3))
         # Replies after {1, 5, 9} hours plus waits of 3 and 2 so far: a lower bound, shown while it can still rise.
         self.assertEqual(float(desk["first_reply_hours"]), 3.0)
+
+    def test_running_ages_skip_future_times_column_by_column_and_never_go_negative(self):
+        self.db.execute("SET TimeZone = 'UTC'")
+        # The store's newest ticket still waits, with an update dated in the future: its creation still sets the
+        # cutoff, so its wait so far is 0 h, not negative.
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_tickets AS
+          SELECT 'one' AS sm_store_id, key AS sm_ticket_key, 'gorgias' AS source_system, channel AS ticket_communication_channel,
+            'open' AS ticket_status, false AS is_ticket_from_agent, false AS is_ticket_spam,
+            created::timestamp AS ticket_created_at, created::timestamp AS ticket_created_at_local_datetime,
+            updated::timestamp AS ticket_updated_at, NULL::timestamp AS ticket_closed_at, NULL::timestamp AS ticket_last_message_at
+          FROM (VALUES ('older', 'email', '2020-10-12 08:00:00', NULL), ('newest', 'chat', '2020-10-12 18:00:00', '2099-01-01 00:00:00'),
+                       -- Created after now: no wait so far, when a date filter reaches it.
+                       ('future', 'sms', '2099-01-01 08:00:00', NULL))
+            t(key, channel, created, updated);
+          CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_ticket_messages (sm_store_id VARCHAR, sm_ticket_key VARCHAR,
+            is_message_from_agent BOOLEAN, is_message_public BOOLEAN, message_sent_at TIMESTAMP);
+        """)
+        desks = query(self.db, "first_reply", clock="2020-10-14T12:00:00Z",
+                      date="selected_calendar.date IN (DATE '2020-10-12', DATE '2099-01-01')")
+        self.assertEqual({r["channel"]: r["first_reply_hours"] and float(r["first_reply_hours"]) for r in desks},
+                         {"Email": 10.0, "Chat": 0.0, "sms": None})
+        # A dispatch dated in the future has not started: the order's transit has no duration yet.
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment AS
+          SELECT 'one' AS sm_store_id, created::timestamptz AS order_created_at, shipped::timestamptz AS first_fulfilled_at,
+            dispatched::timestamptz AS first_in_transit_at, delivered::timestamptz AS first_delivered_at,
+            'fulfilled' AS order_fulfillment_status, 0 AS fulfillable_quantity
+          FROM (VALUES ('2020-10-12 00:00:00Z', '2020-10-12 01:00:00Z', '2099-01-01 00:00:00Z', NULL),
+                       ('2020-10-05 00:00:00Z', '2020-10-06 00:00:00Z', '2020-10-06 00:00:00Z', '2020-10-06 12:00:00Z'),
+                       ('2099-01-01 00:00:00Z', NULL, NULL, NULL))
+            t(created, shipped, dispatched, delivered)
+        """)
+        self.db.execute("""UPDATE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment
+                           SET order_fulfillment_status = 'unfulfilled', fulfillable_quantity = 1 WHERE first_fulfilled_at IS NULL""")
+        weeks = query(self.db, "shipping_speed", clock="2020-10-14T12:00:00Z",
+                      date="selected_calendar.date IN (DATE '2020-10-12', DATE '2099-01-01')")
+        self.assertEqual([(str(w["created_week"]), w["fulfill_hours"] and float(w["fulfill_hours"]), w["transit_hours"]) for w in weeks],
+                         [("2020-10-12", 1.0, None), ("2098-12-29", None, None)])
 
     def test_subscription_list_uses_the_published_day_across_fall_back(self):
         self.db.execute("""

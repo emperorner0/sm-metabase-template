@@ -783,7 +783,7 @@ export const columnTitles = {
   value_change: 'Change %', refund_rate: 'Refund rate', ordered_units: 'Units ordered', refunded_units: 'Units refunded',
   refund_amount: 'Refunds', product_gross_profit: 'Gross profit', missing_cost_lines: 'Lines missing cost', zero_cost_lines: 'Lines at zero cost',
   units: 'Net units', share_of_net_revenue: 'Share of net revenue', mapped_coverage: 'Mapped-order coverage',
-  country: 'Country', region: 'Region', orders: 'Orders', order_name: 'Order', order_key: 'Order key', order_id: 'Order ID',
+  country: 'Country', region: 'Region', orders: 'Orders', map_orders: 'Orders', order_name: 'Order', order_key: 'Order key', order_id: 'Order ID',
   processed_at: 'Processed (store time)', created_at: 'Created (store time)', order_type: 'Order type', payment_status: 'Payment status',
   is_valid: 'Valid', cart_units: 'Items', source_medium: 'Source / medium', sales_channel: 'Sales channel', source_system: 'Source system',
   customer_order_number: 'Customer order number', products: 'Products', shipping: 'Shipping', taxes: 'Taxes', total_revenue: 'Total revenue',
