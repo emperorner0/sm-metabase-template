@@ -52,6 +52,19 @@ test('commerce comparisons bind the date picker to calendar days and keep the or
   assert.ok(!installed(foundationTables).some(node => node.key === 'question:attribution_mix'), 'the attribution card runs one query');
 });
 
+test('questions that read signals for the selected local days filter shifts of their UTC partition day', () => {
+  // Signals are partitioned by UTC processing month. A Date filter on the store-local day alone is
+  // not a partition filter, so every read of them also takes the Date filter on a UTC day shift.
+  const nodes = full().nodes;
+  for (const key of ['attribution', 'assignment_summary', 'journey_evidence', 'journey_order']) {
+    const query = nodes.find(node => node.key === 'question:' + key).body(new Map()).dataset_query.native.query;
+    const reads = query.match(/FROM `[^`]+\.fct_order_attribution_signals`/g).length;
+    const shifted = query.match(/(?:DATE_ADD\(|DATE_SUB\()?DATE\((?:s\.)?order_processed_at\)(?:, INTERVAL 1 DAY\))? AS date\s+FROM `[^`]+\.fct_order_attribution_signals`/g);
+    assert.equal(shifted?.length, reads, key);
+    assert.ok(reads >= 3, key);
+  }
+});
+
 const PREEXISTING = ['dashboard:summary', 'dashboard:performance', 'dashboard:stores', 'dashboard:paid', 'dashboard:creatives',
   'dashboard:product', 'dashboard:retention', 'dashboard:geography', 'dashboard:orders', 'dashboard:data', 'dashboard:start', 'dashboard:foundation'];
 
