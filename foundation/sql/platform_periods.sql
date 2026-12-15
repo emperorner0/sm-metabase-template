@@ -15,8 +15,8 @@ measures AS (
     SAFE_DIVIDE(SUM(ad_platform_reported_revenue), SUM(ad_spend)) AS platform_roas,
     SAFE_DIVIDE(SUM(ad_spend), SUM(ad_platform_reported_conversions)) AS cost_per_platform_conversion
   -- The Date filter stays a constant predicate on the rows, so BigQuery prunes partitions.
-  FROM (SELECT * FROM `DATASET.rpt_ad_performance_daily` WHERE TRUE [[AND {{ad_platform}}]] [[AND {{store}}]]) selected_calendar CROSS JOIN selected
-  WHERE {{date}}
+  FROM (SELECT * FROM `DATASET.rpt_ad_performance_daily` WHERE TRUE [[AND {{ad_platform}}]] [[AND {{store}}]] [[AND {{campaign}}]] [[AND {{campaign_id}}]] [[AND {{ad_set}}]] [[AND {{ad}}]]) selected_calendar CROSS JOIN selected
+  WHERE {{date}} AND selected_calendar.date BETWEEN selected.start_date AND selected.end_date
   GROUP BY GROUPING SETS ((period_start), ())
 )
 SELECT

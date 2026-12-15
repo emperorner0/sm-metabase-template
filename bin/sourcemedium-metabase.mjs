@@ -100,11 +100,11 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     await writeFile(options.planFile, JSON.stringify(plan, null, 2) + '\n', {mode: 0o600});
     const counts = Object.fromEntries(['create', 'update', 'resume', 'archive', 'restore', 'unchanged', 'conflict', 'blocked'].map(action => [action, plan.actions.filter(a => a.action === action).length]));
     console.log(JSON.stringify({actions: counts, models: {available: catalog.models.length, unavailable: catalog.unavailable.length},
-      unsupported: plan.unsupported.length, retained: plan.retained.length,
+      unsupported: plan.unsupported.length, retained: plan.retained.length, ...(plan.settings ? {settings: plan.settings} : {}),
       formatting: {reportingCurrency, unformattedColumns: formatting.unformatted.reduce((n, m) => n + m.columns.length, 0),
         ...(formatting.note ? {note: formatting.note} : {})},
       ...(state.ownership ? {ownership: {revision: state.ownership.revision, recovered: state.recovered}} : {}), digest: plan.digest}));
-    console.log('Plan saved. Review its changes, formatting, unavailable models/content, unsupported metrics and retained objects before applying. Metabase content was not changed.');
+    console.log('Plan saved. Review its changes, formatting, unavailable models/content, unsupported metrics, retained objects and recommended settings before applying. Metabase content was not changed.');
     return;
   }
   let reviewed;

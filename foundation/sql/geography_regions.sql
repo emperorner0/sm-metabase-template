@@ -17,6 +17,12 @@ regions AS (
   FROM located
   WHERE TRUE [[AND UPPER(country) = UPPER(TRIM({{country}}))]]
   GROUP BY position, country, region
+),
+-- Every region in either period, so one that sold only in Compare with shows its decline.
+selected_regions AS (
+  SELECT country, region, IFNULL(orders, 0) AS orders, IFNULL(net_revenue, 0) AS net_revenue
+  FROM (SELECT DISTINCT country, region FROM regions)
+  LEFT JOIN (SELECT * FROM regions WHERE position = 1) USING (country, region)
 )
 SELECT
   selection.country,
@@ -28,9 +34,8 @@ SELECT
   comparison.net_revenue AS compare_net_revenue,
 -- @include net_revenue_change
   AS net_revenue_change
-FROM regions selection
+FROM selected_regions selection
 LEFT JOIN regions comparison
   ON comparison.position = 2 AND comparison.country = selection.country AND comparison.region = selection.region
-WHERE selection.position = 1
 ORDER BY ABS(selection.net_revenue - comparison.net_revenue) DESC NULLS LAST, selection.net_revenue DESC, selection.country, selection.region
 LIMIT 500

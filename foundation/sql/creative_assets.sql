@@ -10,7 +10,7 @@ WITH inventory AS (
     IF(STARTS_WITH(asset_link_url, 'https://'), asset_link_url, NULL) AS destination_url,
     sm_ad_creative_asset_key
   FROM `DATASET.rpt_ad_creative_assets`
-  WHERE TRUE [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{asset_role}}]]
+  WHERE TRUE [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{campaign_id}}]] [[AND {{asset_role}}]]
 ), candidates AS (
   -- Every creative contributes at least one row. Keep all placements for the first
   -- 500 creatives before grouping assets, including the entire last creative.

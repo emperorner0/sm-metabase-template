@@ -215,7 +215,7 @@ const commerceFields = {
     "sm_ticket_key": "type/Text"
   },
   rpt_ad_attribution_performance_daily: {
-    date:'type/Date',sm_store_id:'type/Text',source_system:'type/Text',ad_campaign_name:'type/Text',ad_name:'type/Text',ad_group_id:'type/Text',
+    date:'type/Date',sm_store_id:'type/Text',source_system:'type/Text',ad_campaign_name:'type/Text',ad_name:'type/Text',ad_group_id:'type/Text',ad_group_name:'type/Text',
     ad_id:'type/Text',ad_campaign_id:'type/Text',sm_channel:'type/Text',ad_campaign_tactic:'type/Text',waterfall_level:'type/Text',
     ad_spend:'type/Float',ad_platform_reported_conversions:'type/Float',sm_first_touch_conversions:'type/Float',sm_linear_conversions:'type/Float',sm_last_touch_conversions:'type/Float'
   },

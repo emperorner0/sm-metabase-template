@@ -758,7 +758,7 @@ test('section filters show on their cards, and a filter other tabs read stays in
     assert.deepEqual(inline(key, 'journey_paths'), ['journey_channel']);
     assert.deepEqual(inline(key, 'journey_order'), ['journey_example']);
   }
-  assert.deepEqual(inline('dashboard:attribution', 'paid_attribution'), ['ad', 'ad_platform', 'campaign']);
+  assert.deepEqual(inline('dashboard:attribution', 'paid_attribution'), ['ad', 'ad_platform', 'ad_set', 'campaign', 'campaign_id']);
   assert.deepEqual(inline('dashboard:foundation', 'paid_attribution'), []);
   assert.deepEqual(inline('dashboard:summary', 'trend'), ['trend_values']);
   assert.deepEqual(inline('dashboard:summary', 'business'), ['grain']);
@@ -947,4 +947,30 @@ test('current creative inventory is optional and separate from dated performance
   assert.match(sql.creative_assets, /FROM `DATASET.rpt_ad_creative_assets`/);
   assert.doesNotMatch(sql.creative_assets, /(?:FROM|JOIN) `[^`]*rpt_ad_performance_daily|\{\{date\}\}|ad_spend/i);
   assert.match(sql.creative_assets, /\{\{store\}\}/);
+});
+
+test('the plan recommends the reporting time zone when Metabase resolves relative dates in another one', async () => {
+  const definition = define();
+  const withZone = (zone) => {
+    const m = fakeMetabase();
+    const api = async (method, path, body) => path === '/api/session/properties'
+      ? {...await m.api(method, path, body), 'report-timezone-long': zone} : m.api(method, path, body);
+    return api;
+  };
+  const planned = (zone, timeZone) => {
+    const opts = {...options, timeZone};
+    return snapshot(withZone(zone), opts, definition.nodes).then(state => makePlan(definition, state, opts));
+  };
+  const differing = await planned('UTC', 'America/New_York');
+  assert.deepEqual(differing.settings.map(({name, current, recommended}) => ({name, current, recommended})),
+    [{name: 'report-timezone', current: 'UTC', recommended: 'America/New_York'}]);
+  assert.match(differing.settings[0].reason, /does not change global settings/);
+  // An alias with the same clock, and no reporting store (the questions use UTC), need nothing.
+  assert.equal((await planned('America/New_York', 'America/New_York')).settings, undefined);
+  assert.equal((await planned('Etc/UTC', undefined)).settings, undefined);
+  assert.equal((await planned('America/Toronto', 'America/New_York')).settings, undefined);
+  // Unread (older engines), nothing to recommend; the advice never writes the setting.
+  const m = fakeMetabase();
+  assert.equal((await plan(m.api, definition)).settings, undefined);
+  assert.ok(!m.calls.some(c => c.method !== 'GET' && c.path.startsWith('/api/setting')));
 });

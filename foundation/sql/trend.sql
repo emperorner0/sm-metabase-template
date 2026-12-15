@@ -56,7 +56,15 @@ SELECT
   comparison.ad_spend AS compare_ad_spend,
   comparison.mer AS compare_mer,
   comparison.sessions AS compare_sessions
+-- Cumulative values: Compare with's last point is its whole-period total, as the summary
+-- compares, so a longer comparison period's extra days land on the selection's last day and
+-- a shorter one holds its total. Daily values compare day for day.
 FROM measures selection
-LEFT JOIN measures comparison ON comparison.position = 2 AND comparison.day_index = selection.day_index
+CROSS JOIN trend_mode
+CROSS JOIN (SELECT MAX(IF(position = 1, day_index, NULL)) AS selection_last_index,
+  MAX(IF(position = 2, day_index, NULL)) AS comparison_last_index FROM measures) ends
+LEFT JOIN measures comparison ON comparison.position = 2 AND comparison.day_index = IF(trend_mode.running_sums,
+  IF(selection.day_index = ends.selection_last_index, ends.comparison_last_index, LEAST(selection.day_index, ends.comparison_last_index)),
+  selection.day_index)
 WHERE selection.position = 1
 ORDER BY selection.date

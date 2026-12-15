@@ -24,7 +24,7 @@ measures AS (
     SUM(IF(@valid_sales_channel, repeat_customer_order_count, 0)) AS repeat_orders
   -- The Date filter stays a constant predicate on the rows, so BigQuery prunes partitions.
   FROM (SELECT * FROM `DATASET.rpt_executive_summary_daily` WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]) selected_calendar CROSS JOIN selected
-  WHERE {{date}}
+  WHERE {{date}} AND selected_calendar.date BETWEEN selected.start_date AND selected.end_date
   GROUP BY GROUPING SETS ((period_start), ())
 )
 SELECT
@@ -48,7 +48,10 @@ SELECT
   measures.repeat_revenue,
   measures.repeat_orders,
   SAFE_DIVIDE(measures.repeat_revenue, measures.repeat_orders) AS repeat_revenue_per_order,
-  SAFE_DIVIDE(measures.repeat_revenue, measures.net_revenue) AS repeat_share_of_revenue,
+  -- New and repeat revenue count refunds against the order's day, net revenue on the refund's,
+  -- so the share is of their own sum.
+  IF(measures.new_revenue + measures.repeat_revenue > 0,
+    SAFE_DIVIDE(measures.repeat_revenue, measures.new_revenue + measures.repeat_revenue), NULL) AS repeat_share_of_revenue,
   measures.days_with_rows,
   measures.net_revenue - prior.net_revenue AS net_revenue_difference,
   IF(prior.net_revenue > 0, SAFE_DIVIDE(measures.net_revenue, prior.net_revenue) - 1, NULL) AS net_revenue_change

@@ -6,7 +6,7 @@
 //   node scripts/verify-sql.mjs --project sm-democo --dataset sm_transformed_v2 \
 //     --metadata-dataset sm_metadata --experimental-dataset sm_experimental \
 //     --store democo --from 2026-09-01 --to 2026-09-30 \
-//     [--set compare=year --set country=US] [--run --max-bytes 104857600]
+//     [--channel online_dtc] [--set compare=year --set country=US] [--run --max-bytes 104857600]
 //
 // Every other filter takes its default; optional filters without one stay unset unless
 // --set gives them a value.
@@ -25,7 +25,7 @@ const {values} = parseArgs({options: {
   project: {type: 'string'}, dataset: {type: 'string'}, 'metadata-dataset': {type: 'string', default: 'sm_metadata'}, store: {type: 'string'},
   'experimental-dataset': {type: 'string', default: 'sm_experimental'},
   from: {type: 'string'}, to: {type: 'string'}, 'as-of-month': {type: 'string', default: ''},
-  channel: {type: 'string', default: 'online_dtc'}, run: {type: 'boolean', default: false},
+  channel: {type: 'string', default: ''}, run: {type: 'boolean', default: false},
   'max-bytes': {type: 'string', default: String(100 * 1024 * 1024)}, only: {type: 'string', default: ''},
   set: {type: 'string', multiple: true, default: []},
 }});
@@ -55,10 +55,13 @@ function expand(question, sql, {store, channel, from, to}) {
   const tags = {};
   for (const filter of filtersIn(sql, {store, asOf})) {
     const value = settings[filter.id] ?? (Array.isArray(filter.default) ? filter.default[0] : filter.default);
+    // DATE() rather than CAST, which BigQuery does not use to prune partitions, so the bytes
+    // reported are what an installed question's range filter reads.
     if (filter.id === 'date') tags.date = question.dateAlias ? `${question.dateAlias} BETWEEN DATE ${literal(from)} AND DATE ${literal(to)}`
-      : `CAST(${column(question.date)} AS DATE) BETWEEN DATE ${literal(from)} AND DATE ${literal(to)}`;
+      : `DATE(${column(question.date)}) BETWEEN DATE ${literal(from)} AND DATE ${literal(to)}`;
     else if (filter.id === 'as_of_month') { if (settings.as_of_month ?? asOf) tags.as_of_month = `DATE ${literal(settings.as_of_month ?? asOf)}`; }
-    else if (filter.id === 'channel') tags.channel = `${column('sm_channel')} = ${literal(settings.channel ?? channel)}`;
+    // Channel starts clear on the dashboards, so it is set only when asked for.
+    else if (filter.id === 'channel') { if (settings.channel ?? channel) tags.channel = `${column('sm_channel')} = ${literal(settings.channel ?? channel)}`; }
     // --store makes the Store filter a value the installed SQL compares the store column with.
     else if (filter.id === 'store') tags.store = filter.variable ? literal(store) : `${column('sm_store_id')} = ${literal(store)}`;
     else if (value === undefined) continue;

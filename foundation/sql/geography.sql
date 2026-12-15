@@ -16,6 +16,12 @@ countries AS (
   SELECT position, country, COUNTIF(sm_order_key IS NOT NULL) AS orders, SUM(order_net_revenue) AS net_revenue
   FROM located
   GROUP BY position, country
+),
+-- Every country in either period, so one that sold only in Compare with shows its decline.
+selected_countries AS (
+  SELECT country, IFNULL(orders, 0) AS orders, IFNULL(net_revenue, 0) AS net_revenue
+  FROM (SELECT DISTINCT country FROM countries)
+  LEFT JOIN (SELECT * FROM countries WHERE position = 1) USING (country)
 )
 SELECT
   selection.country,
@@ -27,7 +33,6 @@ SELECT
   comparison.net_revenue AS compare_net_revenue,
 -- @include net_revenue_change
   AS net_revenue_change
-FROM countries selection
+FROM selected_countries selection
 LEFT JOIN countries comparison ON comparison.position = 2 AND comparison.country = selection.country
-WHERE selection.position = 1
 ORDER BY ABS(selection.net_revenue - comparison.net_revenue) DESC NULLS LAST, selection.net_revenue DESC, selection.country

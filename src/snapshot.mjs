@@ -93,6 +93,13 @@ export const SUPPORTED_ENGINES = /^v[01]\.6[45]\./;
 export async function snapshot(api, options, definitions = []) {
   const version = await api('GET', '/api/session/properties');
   if (!SUPPORTED_ENGINES.test(version.version?.tag || '')) throw new Error('This installer supports Metabase 0.64 and 0.65 (or 1.64 and 1.65). No content was changed.');
+  // The zone Metabase computes relative dates in: its report time zone, or the server's when unset.
+  // Public, so any administrator reads it. Read only: the installer never changes global settings.
+  const settings = {reportTimeZone: typeof version['report-timezone-long'] === 'string' ? version['report-timezone-long'] : null};
+  return {...await managedSnapshot(api, options, definitions), settings};
+}
+
+async function managedSnapshot(api, options, definitions) {
   const target = await api('GET', `/api/collection/${options.collection}`);
   // The target is the parent of the managed subcollection. Passing the managed
   // collection itself would plan a second foundation nested inside the first.
@@ -277,6 +284,33 @@ const REVISION_CONFLICTS = {
   unavailable: 'Metabase did not serve this dashboard\'s revision history, so no edit can be ruled out; preserved.',
 };
 
+// Two zones agree for relative dates when they show the same local time in winter and in summer.
+function sameClock(a, b) {
+  const year = new Date().getUTCFullYear();
+  try {
+    return [0, 6].every(month => {
+      const instant = new Date(Date.UTC(year, month, 15, 12));
+      const local = timeZone => new Intl.DateTimeFormat('en-US', {timeZone, hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}).format(instant);
+      return local(a) === local(b);
+    });
+  } catch { return false; }
+}
+
+// Global Metabase settings the dashboards depend on but the installer leaves to the administrator.
+// The SQL closes periods in the reporting store's time zone (UTC without one), while Metabase
+// resolves relative Date filters (Today, Last 30 days, This month) in its report time zone. When
+// the two differ, a relative filter can select a day the questions do not treat as the same day.
+function settingAdvice(settings, options) {
+  const recommended = options.timeZone ?? 'UTC';
+  const current = settings?.reportTimeZone;
+  if (!current || sameClock(current, recommended)) return [];
+  return [{name: 'report-timezone', current, recommended,
+    reason: 'Relative Date filters (Today, Last 30 days, This month) follow Metabase\'s report time zone, ' +
+      'and the questions close periods in the reporting store\'s time zone. Set Admin settings > Localization > ' +
+      'Report timezone to the recommended zone. The installer does not change global settings.'}];
+}
+
 export function makePlan(definition, state, options) {
   const nodes = [collectionDefinition(options), ...definition.nodes];
   const ids = new Map([...state.owned].map(([key, value]) => [key, value.id]));
@@ -352,11 +386,13 @@ export function makePlan(definition, state, options) {
     }
   }
   const retained = [...state.owned.keys()].filter(key => !actions.some(a => a.key === key));
+  const settings = settingAdvice(state.settings, options);
   const review = {format: 1, target: {url: options.url, database: options.database, dataset: options.dataset,
     metadataDataset: options.metadataDataset, collection: options.collection, store: options.store || null, asOf: options.asOf},
     actions, unsupported: [...definition.unavailable.map(item => ({...item, kind: 'content'})),
       ...(definition.unsupported ?? []).map(item => ({...item, kind: 'metric'}))], retained,
     ...(definition.formatting ? {formatting: definition.formatting} : {}),
+    ...(settings.length ? {settings} : {}),
     // A plan reviewed against one ownership map is stale once the map changes.
     ...(state.ownership ? {ownership: {revision: state.ownership.revision}} : {})};
   return {...review, digest: digest(review)};
