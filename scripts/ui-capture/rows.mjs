@@ -417,13 +417,15 @@ export const rows = {
       "source_system":"Gorgias", "channel": "Email",
       "opened_count": openedByChannel[0],
       "replied_count": Math.floor(openedByChannel[0] * .90),
-      "first_reply_hours": 2.4
+      "first_reply_hours": 2.4,
+      "replied_within_target_share": .935
     },
     {
       "source_system":"Gorgias", "channel": "Chat",
       "opened_count": openedByChannel[1],
       "replied_count": Math.floor(openedByChannel[1] * .88),
-      "first_reply_hours": 0.2
+      "first_reply_hours": 0.2,
+      "replied_within_target_share": .988
     }
   ],
   journey_health:[{coverage:'Comparable',orders:180,share_of_total:.9,switched:30,returned:7},{coverage:'No linked journey',orders:20,share_of_total:.1,switched:0,returned:0}],
@@ -453,6 +455,7 @@ export const rows = {
     "eligible_orders": 80,
     "observed_ships": 71,
     "fulfill_hours": 14.6,
+    "shipped_within_target_share": .925,
     "observed_deliveries": 62,
     "transit_hours": 42.1
   },
@@ -461,6 +464,7 @@ export const rows = {
     "eligible_orders": 67,
     "observed_ships": 48,
     "fulfill_hours": 12.4,
+    "shipped_within_target_share": .962,
     "observed_deliveries": 33,
     "transit_hours": 39.2
   }

@@ -1353,6 +1353,52 @@ class InstalledSql(unittest.TestCase):
         # lower bound, shown while it can still rise.
         self.assertEqual((float(week["fulfill_hours"]), float(week["transit_hours"])), (3.0, 4.0))
 
+    def test_share_within_target_counts_only_records_whose_target_has_passed(self):
+        # The newest record sets the cutoff, Oct 12 12:00, so orders created by Oct 10 12:00 are due their 48 hours
+        # and tickets created by Oct 11 12:00 their 24 hours.
+        self.db.execute("SET TimeZone = 'UTC'")
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment AS
+          SELECT 'one' AS sm_store_id, created::timestamptz AS order_created_at, shipped::timestamptz AS first_fulfilled_at,
+            NULL::timestamptz AS first_in_transit_at, NULL::timestamptz AS first_delivered_at,
+            IF(shipped IS NULL, 'unfulfilled', 'fulfilled') AS order_fulfillment_status, IF(shipped IS NULL, 1, 0) AS fulfillable_quantity
+          FROM (VALUES
+            ('2020-10-06 12:00:00Z', '2020-10-08 11:00:00Z'),  -- 47 h
+            ('2020-10-06 12:00:00Z', '2020-10-08 13:00:00Z'),  -- 49 h
+            ('2020-10-08 12:00:00Z', NULL),                    -- waiting 4 days
+            ('2020-10-10 12:00:00Z', NULL),                    -- waiting exactly 48 h: not shipped, so late
+            ('2020-10-11 12:00:00Z', '2020-10-11 13:00:00Z'),  -- 1 h, not due: counting it alone would read a third
+            ('2020-10-12 12:00:00Z', NULL)                     -- the newest, not due
+          ) t(created, shipped)
+        """)
+        weeks = query(self.db, "shipping_speed", clock="2020-10-14T12:00:00Z",
+                      date="selected_calendar.date BETWEEN DATE '2020-10-05' AND DATE '2020-10-18'")
+        self.assertEqual([(str(w["created_week"]), w["shipped_within_target_share"]) for w in weeks],
+                         [("2020-10-05", 0.25), ("2020-10-12", None)])
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_tickets AS
+          SELECT 'one' AS sm_store_id, key AS sm_ticket_key, 'gorgias' AS source_system, channel AS ticket_communication_channel,
+            status AS ticket_status, false AS is_ticket_from_agent, false AS is_ticket_spam,
+            created::timestamp AS ticket_created_at, created::timestamp AS ticket_created_at_local_datetime,
+            NULL::timestamp AS ticket_updated_at, NULL::timestamp AS ticket_closed_at, NULL::timestamp AS ticket_last_message_at
+          FROM (VALUES
+            ('23 h', 'email', 'open', '2020-10-09 12:00:00'),
+            ('25 h', 'email', 'open', '2020-10-09 12:00:00'),
+            ('closed without a reply', 'email', 'closed', '2020-10-09 12:00:00'),
+            ('waiting 2 days', 'email', 'open', '2020-10-10 12:00:00'),
+            ('waiting exactly 24 h', 'email', 'open', '2020-10-11 12:00:00'),
+            ('1 h, not due', 'email', 'open', '2020-10-12 06:00:00'),
+            ('newest', 'chat', 'open', '2020-10-12 12:00:00')
+          ) t(key, channel, status, created);
+          CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_ticket_messages AS
+          SELECT 'one' AS sm_store_id, key AS sm_ticket_key, true AS is_message_from_agent, true AS is_message_public,
+            sent::timestamp AS message_sent_at
+          FROM (VALUES ('23 h', '2020-10-10 11:00:00'), ('25 h', '2020-10-10 13:00:00'), ('1 h, not due', '2020-10-12 07:00:00')) t(key, sent)
+        """)
+        desks = query(self.db, "first_reply", clock="2020-10-14T12:00:00Z",
+                      date="selected_calendar.date BETWEEN DATE '2020-10-05' AND DATE '2020-10-12'")
+        self.assertEqual({d["channel"]: d["replied_within_target_share"] for d in desks}, {"Email": 0.25, "Chat": None})
+
     def test_shopify_updates_through_the_earliest_store_latest_sync(self):
         # DuckDB formats in its session zone; BigQuery formats in the UTC zone the SQL names.
         self.db.execute("SET TimeZone = 'UTC'")

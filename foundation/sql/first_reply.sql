@@ -3,8 +3,11 @@
 -- its age at the data cutoff: the latest time the store's tickets show. A time after now is bad data
 -- and is skipped column by column, so it never ages every ticket or hides the rest of its row. Those
 -- ages can only grow, so while any ticket waits the median is a lower bound that can still rise. A
--- ticket closed without a response has no response time and is left out. The App Starter uses the
--- same median, with a cutoff read from tickets created since the day before the period.
+-- ticket closed without a response has no response time and is left out. The share within 24 hours
+-- counts only tickets created at least 24 hours before the cutoff, so each outcome is final: a newer
+-- ticket is left out whether or not it has a response, since counting its fast ones alone would
+-- overstate the share. The App Starter uses the same median and share, with a cutoff read from tickets
+-- created since the day before the period.
 WITH opened AS (
  SELECT * FROM (
   SELECT *, MAX(latest) OVER (PARTITION BY sm_store_id) AS cutoff
@@ -31,5 +34,7 @@ FROM replies)
 SELECT source_system,
 -- @include ticket_channel
   AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
- ROUND(APPROX_QUANTILES(reply_hours,100)[SAFE_OFFSET(50)],1) AS first_reply_hours
+ ROUND(APPROX_QUANTILES(reply_hours,100)[SAFE_OFFSET(50)],1) AS first_reply_hours,
+ SAFE_DIVIDE(COUNTIF(ticket_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 24 HOUR) AND first_reply IS NOT NULL AND reply_hours <= 24),
+  COUNTIF(ticket_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 24 HOUR) AND reply_hours IS NOT NULL)) AS replied_within_target_share
 FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel
