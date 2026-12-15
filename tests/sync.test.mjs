@@ -21,7 +21,8 @@ test('commerce comparisons bind the date picker to calendar days and keep the or
   function installed(sources) { return definitions(catalog, sources, sql, options).nodes; }
   const withoutSignalDate = foundationTables.map(table => table.name === 'fct_order_attribution_signals'
     ? {...table, fields: table.fields.filter(field => field.name !== 'order_processed_at_local_datetime')} : table);
-  assert.ok(installed(withoutSignalDate).some(node => node.key === 'question:attribution'));
+  // Attribution reads the signals of the selected store-local days, so it needs their local datetime.
+  assert.ok(!installed(withoutSignalDate).some(node => node.key === 'question:attribution'));
   const cards = installed(withoutSignalDate.filter(table => table.name !== 'fct_order_attribution_signals'));
   assert.ok(!cards.some(node => node.key === 'question:attribution'));
   for (const key of ['subscription_period_comparison','opening_active','shipping_speed']) {
@@ -48,8 +49,23 @@ test('commerce comparisons bind the date picker to calendar days and keep the or
   // Attribution reads one shift of the signals' UTC partition day per branch, each under the Date filter.
   const attribution = installed(foundationTables).find(node => node.key === 'question:attribution').body(new Map()).dataset_query.native;
   assert.equal(attribution['template-tags'].date.alias, 'selected_calendar.date');
-  assert.equal(attribution.query.match(/\) selected_calendar WHERE \{\{date\}\}/g).length, 4);
+  assert.equal(attribution.query.match(/\) selected_calendar WHERE \{\{date\}\}/g).length, 5);
   assert.ok(!installed(foundationTables).some(node => node.key === 'question:attribution_mix'), 'the attribution card runs one query');
+});
+
+test('questions that read signals for the selected local days filter shifts of their UTC partition day', () => {
+  // Signals are partitioned by UTC processing month. A Date filter on the store-local day alone is
+  // not a partition filter, so these questions read them through include/signals_selected, which
+  // also takes the Date filter on a UTC day shift. order_attribution filters only the local day:
+  // it reads nothing until an order is selected, and the order key's clustering narrows that read.
+  const nodes = full().nodes;
+  for (const key of ['attribution', 'assignment_summary', 'journey_evidence', 'journey_order']) {
+    const query = nodes.find(node => node.key === 'question:' + key).body(new Map()).dataset_query.native.query;
+    const reads = query.match(/FROM `[^`]+\.fct_order_attribution_signals`/g).length;
+    const shifted = query.match(/(?:DATE_ADD\(|DATE_SUB\()?DATE\(order_processed_at\)(?:, INTERVAL 1 DAY\))? AS date FROM `[^`]+\.fct_order_attribution_signals`\s+\) selected_calendar WHERE \{\{date\}\} AND DATE\(order_processed_at_local_datetime\) = selected_calendar\.date/g);
+    assert.equal(shifted?.length, reads, key);
+    assert.ok(reads >= 3, key);
+  }
 });
 
 const PREEXISTING = ['dashboard:summary', 'dashboard:performance', 'dashboard:stores', 'dashboard:paid', 'dashboard:creatives',

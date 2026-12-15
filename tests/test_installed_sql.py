@@ -1180,12 +1180,16 @@ class InstalledSql(unittest.TestCase):
             struct_pack(marketing_channel := (n=3)::integer) last_touch_conversion_impact,
             struct_pack(marketing_channel := IF(n=4,0,1/3)) linear_conversion_impact
           FROM (VALUES ('a',1),('a',3),('b',2)) stores(store,i) CROSS JOIN range(1,5) t(n);
+          -- Local evening on the next UTC day, local morning on the previous one, and a discount on a
+          -- later local day whose UTC day is selected: signals are partitioned by UTC day.
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
-          SELECT 'a' sm_store_id, 1 sm_order_key, DATE '2020-10-12' order_processed_at_local_datetime,
+          SELECT 'a' sm_store_id, 1 sm_order_key, local::timestamp order_processed_at_local_datetime, utc::timestamp order_processed_at,
             IF(n=0,1,NULL) sm_utm_final_source_priority, '(other)' sm_marketing_channel,
             'sample' sm_utm_source, 'social' sm_utm_medium, 'raw' sm_attribution_inference_method,
-            'pps_response' evidence_source, IF(n=0,'traffic_source_candidate','zero_party_candidate') evidence_type, 'parsed' attribution_signal_parsed
-          FROM range(3) t(n);
+            'pps_response' evidence_source, CASE n WHEN 0 THEN 'traffic_source_candidate' WHEN 3 THEN 'order_discount_code'
+              ELSE 'zero_party_candidate' END evidence_type, 'parsed' attribution_signal_parsed
+          FROM (VALUES (0,'2020-10-12 21:00:00','2020-10-13 01:00:00'), (1,'2020-10-12 09:00:00','2020-10-12 13:00:00'),
+                       (2,'2020-10-12 07:00:00','2020-10-11 22:00:00'), (3,'2020-10-14 03:00:00','2020-10-13 22:00:00')) t(n,local,utc);
         """)
         filters = dict(store="sm_store_id='a'", journey_cohort="'First purchase'")
         health = {r["coverage"]: r for r in query(self.db, "journey_health", **filters)}
@@ -1200,14 +1204,17 @@ class InstalledSql(unittest.TestCase):
         evidence = query(self.db,"journey_evidence", **filters)
         self.assertEqual(sum(r["orders"] for r in evidence), 2)
         self.assertEqual(sum(r["survey_orders"] for r in evidence), 1)
-        # A retained example must disappear after the cohort, date or store changes.
+        self.assertEqual(sum(r["discount_orders"] for r in evidence), 0)
+        # A retained example must disappear after the cohort, date or store changes. Each signal is
+        # listed once, though more than one shift of its UTC day falls in the two selected days.
         selected = dict(filters, journey_example="1")
-        self.assertEqual(len(query(self.db, "journey_order", **selected)), 3)
+        self.assertEqual(sorted(r["evidence_group"] for r in query(self.db, "journey_order", **selected)),
+                         ["Contextual survey / zero-party evidence"] * 2 + ["Published primary winner"])
         self.assertEqual(query(self.db, "journey_order", order="1", **filters), [])
         for changed in (dict(journey_cohort="'Repeat recurring'"), dict(store="sm_store_id='b'"), dict(date="FALSE")):
             self.assertEqual(query(self.db, "journey_order", **(selected | changed)), [])
         self.assertEqual(len(query(self.db, "order_attribution", order="1", store="sm_store_id='a'",
-                                   date="order_processed_at_local_datetime = DATE '2020-10-12'")), 3)
+                                   date="CAST(order_processed_at_local_datetime AS DATE) = DATE '2020-10-12'")), 3)
         self.assertEqual(sum(r["orders"] for r in query(self.db,"journey_health",journey_cohort="'All online'")),3)
 
     def test_paid_attribution_distinguishes_placements_and_combines_days(self):
@@ -1269,7 +1276,8 @@ class InstalledSql(unittest.TestCase):
             ('one','a',true),('one','b',true),('one','c',true),('one','d',true),('one','e',false),
             ('two','a',true)) t(sm_store_id, sm_order_key, is_order_sm_valid);
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
-          SELECT *, TIMESTAMP '2020-10-12 15:00:00' AS order_processed_at FROM (VALUES
+          SELECT *, TIMESTAMP '2020-10-12 15:00:00' AS order_processed_at,
+            TIMESTAMP '2020-10-12 08:00:00' AS order_processed_at_local_datetime FROM (VALUES
             ('one','a',1,'Email'),('one','a',1,'Email'),('one','b',2,'Search'),
             ('one','c',1,'Search'),('one','c',1,'Email'),('two','a',1,'Paid')) t(sm_store_id, sm_order_key, sm_utm_final_source_priority, sm_marketing_channel)
         """)
@@ -1295,9 +1303,11 @@ class InstalledSql(unittest.TestCase):
           SELECT 'one' AS sm_store_id, k AS sm_order_key, true AS is_order_sm_valid, DATE '2020-10-12' AS order_processed_at_local_datetime
           FROM (VALUES ('evening'), ('morning'), ('far')) t(k);
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
-          SELECT 'one' AS sm_store_id, k AS sm_order_key, 1 AS sm_utm_final_source_priority, c AS sm_marketing_channel, ts::timestamp AS order_processed_at
-          FROM (VALUES ('evening','Email','2020-10-13 05:00:00'), ('morning','Search','2020-10-11 22:00:00'),
-                       ('far','Paid','2020-10-16 00:00:00')) t(k, c, ts)
+          SELECT 'one' AS sm_store_id, k AS sm_order_key, 1 AS sm_utm_final_source_priority, c AS sm_marketing_channel,
+            ts::timestamp AS order_processed_at, local::timestamp AS order_processed_at_local_datetime
+          FROM (VALUES ('evening','Email','2020-10-13 05:00:00','2020-10-12 22:00:00'),
+                       ('morning','Search','2020-10-11 22:00:00','2020-10-12 08:00:00'),
+                       ('far','Paid','2020-10-16 00:00:00','2020-10-12 12:00:00')) t(k, c, ts, local)
         """)
         result = query(self.db, "attribution", date="selected_calendar.date = DATE '2020-10-12'")
         self.assertEqual({r["marketing_channel"]: r["attributed_orders"] for r in result}, {"Email": 1, "Search": 1, "No signals": 1})
@@ -1310,7 +1320,7 @@ class InstalledSql(unittest.TestCase):
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
           SELECT 'one' AS sm_store_id, i::varchar AS sm_order_key, 1 AS sm_utm_final_source_priority,
             CASE WHEN i < 2 THEN 'Other channels' WHEN i = 99 THEN '(other)' ELSE 'Channel ' || lpad(i::varchar, 3, '0') END AS sm_marketing_channel,
-            TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at
+            TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at, TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at_local_datetime
           FROM range(100) t(i)
         """)
         result = query(self.db, "attribution", date="selected_calendar.date = DATE '2020-10-12'")

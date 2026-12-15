@@ -142,7 +142,7 @@ const SUPPORT_QUEUE_SOURCE = {obt_customer_support_tickets: [...CUSTOMER_SERVICE
 const INVENTORY_QUEUE_SOURCE = {obt_inventory_positions: [...INVENTORY_SOURCE.obt_inventory_positions, 'product_variant_title',
   'inventory_quantity_on_hand', 'inventory_quantity_committed', 'inventory_quantity_incoming']};
 const ELIGIBLE_ORDERS_SOURCE = {obt_orders: ['sm_store_id','sm_order_key','order_processed_at_local_datetime','is_order_sm_valid']};
-const ATTRIBUTION_SOURCE = {...ELIGIBLE_ORDERS_SOURCE, fct_order_attribution_signals: ['sm_store_id', 'sm_order_key', 'sm_marketing_channel', 'sm_utm_final_source_priority', 'order_processed_at']};
+const ATTRIBUTION_SOURCE = {...ELIGIBLE_ORDERS_SOURCE, fct_order_attribution_signals: ['sm_store_id', 'sm_order_key', 'sm_marketing_channel', 'sm_utm_final_source_priority', 'order_processed_at', 'order_processed_at_local_datetime']};
 const JOURNEY_SOURCE = {
   obt_orders: [...ELIGIBLE_ORDERS_SOURCE.obt_orders,'sm_channel','sm_valid_order_index','is_recurring_subscription_order'],
   obt_purchase_journeys_with_mta_models: ['sm_store_id','purchase_sm_order_key','purchase_local_datetime','sm_event_name',
@@ -151,7 +151,8 @@ const JOURNEY_SOURCE = {
 const SIGNAL_FIELDS = ['sm_store_id', 'sm_order_key', PROCESSED, 'sm_utm_final_source_priority',
   'sm_marketing_channel', 'evidence_type', 'evidence_source'];
 const ORDER_EVIDENCE_FIELDS = [...SIGNAL_FIELDS, 'sm_utm_source', 'sm_utm_medium', 'sm_attribution_inference_method'];
-const JOURNEY_EVIDENCE = {...JOURNEY_SOURCE, fct_order_attribution_signals: [...SIGNAL_FIELDS, 'attribution_signal_parsed']};
+// include/signals_selected reads the UTC partition column as well as the store-local day.
+const JOURNEY_EVIDENCE = {...JOURNEY_SOURCE, fct_order_attribution_signals: [...SIGNAL_FIELDS, 'order_processed_at', 'attribution_signal_parsed']};
 const journey = {table: 'obt_orders', date: 'order_processed_at_local_datetime', dateAlias: 'selected_calendar.date', requires: JOURNEY_SOURCE};
 // What include/billing_states reads; every question that includes it requires all of it.
 const BILLING_SOURCE = {obt_subscription_charges: ['sm_store_id', 'charge_id', 'charge_currency_code', 'charge_amount', 'charge_scheduled_date', 'charge_retry_at', 'charge_error_type', 'charge_status', 'is_failed', 'reporting_timezone']};
@@ -700,7 +701,7 @@ export const questions = [
     settings:showing(['primary_label','discovery','orders','survey_orders','discount_orders','order_key'],['primary_label','discovery','orders','survey_orders','discount_orders']),
     columns: headings({primary_label:'Primary label',discovery:'First touch or status',orders:'Orders',survey_orders:'Survey evidence',discount_orders:'Discount code'})},
   {...journey, key:'journey_order', name:'Select a label above for evidence',
-    requires: {...JOURNEY_SOURCE, fct_order_attribution_signals: [...ORDER_EVIDENCE_FIELDS, 'attribution_signal_parsed']},
+    requires: {...JOURNEY_SOURCE, fct_order_attribution_signals: [...ORDER_EVIDENCE_FIELDS, 'order_processed_at', 'attribution_signal_parsed']},
     description: 'Evidence for the selected example within the active online cohort, store and dates. Select a label again after changing the cohort.'},
   {key:'paid_attribution', experimental:true,table:'rpt_ad_attribution_performance_daily',date:'date',name:'Creative credit by touch date',
     requires:{rpt_ad_attribution_performance_daily:['sm_store_id','date','source_system','ad_campaign_name','ad_name','ad_group_id','ad_id','ad_campaign_id','sm_channel','ad_campaign_tactic','waterfall_level','ad_spend','ad_platform_reported_conversions','sm_first_touch_conversions','sm_linear_conversions','sm_last_touch_conversions']},
