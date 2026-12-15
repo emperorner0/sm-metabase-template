@@ -192,7 +192,7 @@ export function definitions(catalog, tables, sql, options) {
       body: ids => {
         const cards = layout.cards.map(({clicks, hideWhenEmpty, ...c}) => ({...c, card_id: ids.get(c.key) || 0,
           visualization_settings: {...clickSettings({clicks}, layout.parameters, layouts, ids), ...(hideWhenEmpty ? {'card.hide_empty': true} : {})}}));
-        return {layout, cards: options.adminUrl ? withAdminLink(cards, options.adminUrl) : cards};
+        return {layout, cards: options.adminUrl ? withAdminLink(cards, options.adminUrl, options.publicDemo) : cards};
       }});
   }
   return {nodes, unavailable};

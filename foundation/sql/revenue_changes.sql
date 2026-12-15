@@ -1,16 +1,15 @@
 WITH
--- @include summary_selected
--- @include periods
+-- @include summary_comparison
 daily AS (
   SELECT
     periods.position,
     DATE_DIFF(`DATASET.rpt_executive_summary_daily`.date, periods.start_date, DAY) AS day_index,
     `DATASET.rpt_executive_summary_daily`.date AS date,
     SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net_revenue
-  FROM period_ranges periods
+  FROM summary_comparison periods
   JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
-  WHERE periods.position IN (1, 2) [[AND {{channel}}]] [[AND {{store}}]]
+  WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
   GROUP BY periods.position, day_index, date
 )
 SELECT

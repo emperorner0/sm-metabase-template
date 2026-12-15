@@ -156,6 +156,7 @@ const journey = {table: 'obt_orders', date: 'order_processed_at_local_datetime',
 // What include/billing_states reads; every question that includes it requires all of it.
 const BILLING_SOURCE = {obt_subscription_charges: ['sm_store_id', 'charge_id', 'charge_currency_code', 'charge_amount', 'charge_scheduled_date', 'charge_retry_at', 'charge_error_type', 'charge_status', 'is_failed', 'reporting_timezone']};
 // The ticket fields a closed ticket needs (foundation/sql/include/closed_ticket.sql).
+const AGENT_REPLY_FIELDS = ['sm_store_id', 'sm_ticket_key', 'is_message_from_agent', 'is_message_public', 'message_sent_at'];
 const CLOSED_TICKET_FIELDS = ['sm_store_id', 'ticket_closed_at_local_datetime', 'ticket_status', 'ticket_closed_at', 'is_ticket_spam'];
 const START = [
   {key: 'start_summary', name: 'Executive summary', dashboard: 'dashboard:summary', table: SUMMARY},
@@ -572,7 +573,10 @@ export const questions = [
     display: 'scalar', settings: neutralScalar('available_units'),
     variants: [{key: 'stockouts', name: 'Out-of-stock positions', display: 'scalar', settings: neutralScalar('out_of_stock_positions')},
       {key: 'stock_positions', name: 'Eligible positions', display: 'scalar', settings: neutralScalar('eligible_positions')},
-      {key: 'stock_observed', name: 'Latest stock date (UTC)', display: 'scalar', settings: neutralScalar('latest_stock_day')}]},
+      {key: 'stock_observed', name: 'Stock observations and the 28-day sales window', display: 'table',
+        settings: showing(['oldest_stock_day', 'latest_stock_day', 'older_positions', 'undated_positions', 'available_units', 'out_of_stock_positions', 'eligible_positions'],
+          ['oldest_stock_day', 'latest_stock_day', 'older_positions', 'undated_positions']),
+        columns: headings({oldest_stock_day:'Oldest', latest_stock_day:'Latest', older_positions:'Before window', undated_positions:'Undated'})}]},
 
   {key: 'customer_service', name: 'Current open tickets, oldest first', table: 'obt_customer_support_tickets',
     requires: SUPPORT_QUEUE_SOURCE,
@@ -650,11 +654,11 @@ export const questions = [
     settings: {...showing(["signup_month", "value_per_person", "currency", "people", "store_id"]), 'table.column_widths': [112, 148, 80, 96, 100]},
     columns: headings({"signup_month": "Signup month", "currency": "Currency", "people": "Cohort size", "value_per_person": "90-day revenue / person"})},
   {key: "stock_cover", name: "Which variants will run out first?", table: "obt_inventory_positions", hideWhenEmpty: true,
-    requires: {"obt_inventory_positions": [...inventoryFields, 'sm_product_variant_key', 'product_title', 'product_variant_title', 'sku'], "obt_order_lines": ["sm_store_id", "sm_product_variant_key", "source_system", "order_line_quantity", "is_order_sm_valid", "order_processed_at_local_datetime"]},
+    requires: {"obt_inventory_positions": [...inventoryFields, 'sm_product_variant_key', 'product_title', 'product_variant_title', 'sku', 'inventory_snapshot_at'], "obt_order_lines": ["sm_store_id", "sm_product_variant_key", "source_system", "order_line_quantity", "is_order_sm_valid", "order_processed_at_local_datetime"]},
     description: "Eligible stock across the store divided by average daily gross units ordered over the last 28 completed days through the source systems that hold that stock. Units sold through other sources are listed beside it and do not count. Unmatched positions are excluded. Blank cover with zero units sold means no recent sales from the stock's sources.",
-    settings: showing(["product", "variant", "cover_days", "sales_status", "available_units", "sold_units", "other_source_units", "variant_key", "store_id"],
-      ["product", "variant", "cover_days", "sales_status", "available_units", "sold_units", "other_source_units", "store_id"]),
-    columns: {...headings({"product": "Product", "variant": "Variant", "variant_key": "Variant key", "available_units": "Available units", "sold_units": "Units sold in 28 days", "other_source_units": "Units sold through other sources", "sales_status": "Sales basis"}), cover_days: {column_title: "Days of cover", decimals: 1}}},
+    settings: showing(["product", "variant", "cover_days", "stock_timing", "sales_status", "available_units", "sold_units", "other_source_units", "variant_key", "store_id"],
+      ["product", "variant", "cover_days", "stock_timing", "sales_status", "available_units", "sold_units", "other_source_units", "store_id"]),
+    columns: {...headings({"product": "Product", "variant": "Variant", "variant_key": "Variant key", "available_units": "Available units", "sold_units": "Units sold in 28 days", "other_source_units": "Units sold through other sources", "stock_timing": "Stock observations", "sales_status": "Sales basis"}), cover_days: {column_title: "Days of cover", decimals: 1}}},
   {key: "renewal_stock", name: "Stock for upcoming renewals", table: "dim_subscriptions",
     requires: {"dim_subscriptions": ["sm_store_id", "subscription_id", "platform", "is_active", "subscription_next_charge_scheduled_date", "subscription_quantity", "reporting_timezone"], "obt_subscriptions": ["sm_store_id", "subscription_id", "platform", "sm_product_variant_key", "product_title", "sku"], "obt_inventory_positions": [...inventoryFields, 'sm_product_variant_key', 'product_variant_title', 'sku']},
     description: "Next scheduled renewal per active subscription over the next 30 days. Compares matched variants across the store. Unmatched or unavailable stock is unknown. Orders, skips and replenishments can change this estimate.",
@@ -664,8 +668,8 @@ export const questions = [
     columns: {...headings({"sku": "SKU", "variant": "Variant", "variant_key": "Variant key", "due_units": "Units due", "available_units": "Available units", "short_units": "Shortfall", "next_due": "Next due"}), product: {column_title: "Product", text_wrapping: true}, stock_status: {column_title: "Stock check", text_wrapping: true}}},
   {key: "service_quality", name: "Resolution time and satisfaction by team", table: "obt_customer_support_tickets", date: "ticket_closed_at_local_datetime",
     requires: {"obt_customer_support_tickets": [...CLOSED_TICKET_FIELDS, "sm_ticket_key", "source_system", "ticket_assignee_team_name", "ticket_communication_channel", "ticket_created_at", "ticket_csat_score", "is_ticket_one_touch"],
-      "obt_customer_support_ticket_messages": ["sm_store_id", "sm_ticket_key", "is_message_from_agent", "is_message_public"]},
-    description: "Closed by close date, excluding spam. Median resolution requires ordered timestamps and an agent message marked public. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
+      "obt_customer_support_ticket_messages": AGENT_REPLY_FIELDS},
+    description: "Closed by close date, excluding spam. Median resolution counts tickets with a public agent reply between creation and close. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
     settings: showing(["team", "resolution_hours", "csat", "responses", "channel", "closed_count", "agent_handled", "single_message_pct", "csat_response_rate", "source_system"]),
     columns: headings({"source_system": "Help desk", "team": "Team", "channel": "Channel", "closed_count": "Closed tickets", "resolution_hours": "Estimated agent-handled median (h)", "agent_handled": "Agent-handled", "single_message_pct": "Single-message closures (%)", "csat": "Avg CSAT", "responses": "CSAT responses", "csat_response_rate": "CSAT response rate (%)"})},
   {key: "closed_tickets", name: "Tickets closed by day", table: "obt_customer_support_tickets", date: "ticket_closed_at_local_datetime",
@@ -677,7 +681,7 @@ export const questions = [
     description: "Tickets created in the selected period that the help desk marks closed without a close time. Tickets closed and resolution time do not count them.",
     display: "scalar", settings: neutralScalar("undated_closed")},
   {key: "first_reply", name: "Time to first recorded agent response", table: "obt_customer_support_tickets", date: "ticket_created_at_local_datetime",
-    requires: {"obt_customer_support_tickets": ["sm_store_id", "sm_ticket_key", "source_system", "ticket_created_at", "is_ticket_from_agent", "ticket_created_at_local_datetime", "ticket_communication_channel", "is_ticket_spam"], "obt_customer_support_ticket_messages": ["sm_store_id", "sm_ticket_key", "is_message_from_agent", "is_message_public", "message_sent_at"]},
+    requires: {"obt_customer_support_tickets": ["sm_store_id", "sm_ticket_key", "source_system", "ticket_created_at", "is_ticket_from_agent", "ticket_created_at_local_datetime", "ticket_communication_channel", "is_ticket_spam"], "obt_customer_support_ticket_messages": AGENT_REPLY_FIELDS},
     description: "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
     settings: showing(["source_system", "channel", "first_reply_hours", "replied_count", "opened_count"]),
     columns: headings({"source_system": "Help desk", "channel": "Channel", "opened_count": "Tickets opened", "replied_count": "Recorded responses", "first_reply_hours": "Estimated median first reply (hours)"})},
@@ -700,9 +704,9 @@ export const questions = [
     description: 'Evidence for the selected example within the active online cohort, store and dates. Select a label again after changing the cohort.'},
   {key:'paid_attribution', experimental:true,table:'rpt_ad_attribution_performance_daily',date:'date',name:'Creative credit by touch date',
     requires:{rpt_ad_attribution_performance_daily:['sm_store_id','date','source_system','ad_campaign_name','ad_name','ad_group_id','ad_id','ad_campaign_id','sm_channel','ad_campaign_tactic','waterfall_level','ad_spend','ad_platform_reported_conversions','sm_first_touch_conversions','sm_linear_conversions','sm_last_touch_conversions']},
-    description:'Top 100 placements by spend. Matching names show campaign / ad group / ad IDs. Brand, channel-only and non-DTC rows retain spend without modeled credit. Recent touch dates may still gain credit. Platform claims can overlap.',
-    settings: showing(['creative','spend','platform_conversions','first_credit','linear_credit','last_credit','platform','campaign','credit_scope']),
-    columns: headings({platform:'Platform',campaign:'Campaign',creative:'Creative',credit_scope:'Scope',spend:'Spend',platform_conversions:'Platform conversions',first_credit:'First credit',linear_credit:'Linear credit',last_credit:'Last credit'})},
+    description:'Top 100 placements by spend. List shares cover all displayed placements together, divided by the full filtered spend or last-touch credit. Matching names show campaign / ad group / ad IDs. Brand, channel-only and non-DTC rows retain spend without modeled credit. Recent touch dates may still gain credit. Platform claims can overlap.',
+    settings: showing(['creative','spend','platform_conversions','first_credit','linear_credit','last_credit','platform','campaign','credit_scope','placement_count','listed_spend_share','listed_last_share']),
+    columns: headings({platform:'Platform',campaign:'Campaign',creative:'Creative',credit_scope:'Scope',spend:'Spend',platform_conversions:'Platform conversions',first_credit:'First credit',linear_credit:'Linear credit',last_credit:'Last credit',placement_count:'Total placements',listed_spend_share:'List share of spend',listed_last_share:'List share of last credit'})},
   {key: "model_comparison", experimental: true, name: "All published journey credit", table: "obt_purchase_journeys_with_mta_models", date: "purchase_local_datetime",
     requires: {"obt_purchase_journeys_with_mta_models": ["sm_store_id", "purchase_local_datetime", "dimension_value", "first_touch_conversion_impact", "last_touch_conversion_impact"]},
     description: "All published journeys including orders outside the valid online cohort. Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Channels are ranked by combined credit. Above 100 channels, the rest are combined in All other channels, listed last.",
@@ -869,7 +873,7 @@ export const outputFormats = {
 
   remaining_units: 'count', queue_records: 'count', share_of_orders_shown: 'percent',
   selected_count: 'count', prior_count: 'count', change_rate: 'percent', days_in_period: 'count', action_rank: 'count', period_starts: 'count', period_cancellations: 'count',
-  subscriptions_active:'count', subscriptions_new:'count', subscriptions_cancelled:'count', available_units:'number', out_of_stock_positions:'count', eligible_positions:'count',age_hours: 'number', tickets_received: 'count', attributed_orders: 'count', eligible_order_count: 'count',
+  subscriptions_active:'count', subscriptions_new:'count', subscriptions_cancelled:'count', available_units:'number', out_of_stock_positions:'count', eligible_positions:'count',older_positions:'count', undated_positions:'count',age_hours: 'number', tickets_received: 'count', attributed_orders: 'count', eligible_order_count: 'count',
   gross_revenue: 'currency', net_revenue: 'currency', new_revenue: 'currency', repeat_revenue: 'currency',
   net_revenue_per_summary_order: 'currency', net_revenue_per_order: 'currency', amount: 'currency', amount_difference: 'currency',
   gross: 'currency', net: 'currency', discounts: 'currency', refunds: 'currency', refund_amount: 'currency',
@@ -882,7 +886,7 @@ export const outputFormats = {
   second_purchase_rate: 'percent', retention_rate: 'percent', cohort_rate: 'percent', cohort_value: 'currency',
   rate: 'percent', value: 'number', month_age: 'number', position: 'identifier', period_position: 'identifier', day_index: 'number',
   net_revenue_change: 'percent', summary_orders_change: 'percent', ad_spend_change: 'percent', mer_change: 'percent',
-  share_of_net_revenue: 'percent', share_of_spend: 'percent', share_of_total: 'percent', value_difference: 'number',
+  share_of_net_revenue: 'percent', total_spend:'currency', total_last:'number', listed_spend_share:'percent', listed_last_share:'percent', placement_count:'count', share_of_spend: 'percent', share_of_total: 'percent', value_difference: 'number',
   value_change: 'percent', refund_rate: 'percent', mapped_coverage: 'percent', cart_units: 'count',
   period_net_revenue: 'currency', period_summary_orders: 'count', period_ad_spend: 'currency', period_mer: 'ratio',
   ad_spend_difference: 'currency', cost_per_thousand_impressions: 'currency', platform_conversion_rate: 'percent',
@@ -895,7 +899,7 @@ export const outputFormats = {
 /** Outputs that are labels, dates or identifiers rather than measures. */
 export const outputDimensions = [
   'sm_order_key','opener','closer','journey_status','primary_channel','survey','discount','primary_label','discovery',
-  'platform','campaign','creative','credit_scope','selected_display', 'prior_display', 'change_display', 'sm_channel', 'available', 'chosen', 'acquisition_channel', 'coverage', 'stock_sku','review','previous_month','period_presence','ranked_measure','can_compare','platform_key','comparable','running_sums','updates_through','synced_at','kept_channel','is_open_failure','is_upcoming','variant_label','is_agent_handled','sku','table_name','dataset_name','connector','reporting_today','is_valid','order_period','order_key','selected_dates','prior_dates','latest_stock_day','stock_status','sales_status','is_open','snapshot_date','observed_utc','paid_day','variant','subscriber_cohort_month',"signup_month","reason","product","cadence","currency","billing_type","billing_state","charge","due","failure","retry","seq","renewed","variant_key","next_due","team","first_reply","created_week","channel_rank","signup_day",'report_data', 'status_detail', 'connect_action', 'connector_url', 'shopify_admin_url', 'help_desk_url', 'subject', 'priority', 'assignee', 'age_band', 'fulfillment_status', 'location', 'snapshot_utc', 'created_utc', 'availability', 'order_day', 'is_order_sm_valid', 'measure_period', 'display_value', 'date', 'month', 'day', 'period', 'period_start', 'first_date', 'last_date', 'item', 'measure', 'label',
+  'platform','campaign','creative','credit_scope','selected_display', 'prior_display', 'change_display', 'sm_channel', 'available', 'chosen', 'acquisition_channel', 'coverage', 'stock_sku','review','previous_month','period_presence','ranked_measure','can_compare','platform_key','comparable','running_sums','updates_through','synced_at','kept_channel','is_open_failure','is_upcoming','variant_label','is_agent_handled','sku','table_name','dataset_name','connector','reporting_today','is_valid','order_period','order_key','selected_dates','prior_dates','before_sales','oldest_stock_day','stock_timing','latest_stock_day','stock_status','sales_status','is_open','snapshot_date','observed_utc','paid_day','variant','subscriber_cohort_month',"signup_month","reason","product","cadence","currency","billing_type","billing_state","charge","due","failure","retry","seq","renewed","variant_key","next_due","team","first_reply","created_week","channel_rank","signup_day",'report_data', 'status_detail', 'connect_action', 'connector_url', 'shopify_admin_url', 'help_desk_url', 'subject', 'priority', 'assignee', 'age_band', 'fulfillment_status', 'location', 'snapshot_utc', 'created_utc', 'availability', 'order_day', 'is_order_sm_valid', 'measure_period', 'display_value', 'date', 'month', 'day', 'period', 'period_start', 'first_date', 'last_date', 'item', 'measure', 'label',
   'kind', 'mode', 'purchase_type', 'ad_platform', 'line', 'campaign_name', 'product_title', 'product_label', 'variant_title', 'product_key', 'product_id', 'variant_id', 'skus', 'cohort',
   'cohort_month', 'start_date', 'end_date', 'has_gaps', 'comparable', 'range_start', 'range_end', 'comparison_date', 'store_id', 'store_name', 'store_currency', 'brand_name', 'logo_url',
   'time_zone', 'latest_date', 'creative_id', 'creative_title', 'creative_body', 'call_to_action', 'ad_url', 'image_url', 'name',
@@ -983,8 +987,8 @@ function baseDashboards() {
       tabs: [], cards: [
         // Start with the dated shortfalls. The store KPIs lead when renewals aren't available.
         layout('renewal_stock', 0, 0, 24, 9, null, [{column:'sku',set:{inventory_sku:'sku'}}]),
-        layout('stockouts', 9, 0, 6, 4), layout('stock_observed', 9, 6, 6, 4),
-        layout('inventory_totals', 9, 12, 6, 4), layout('stock_positions', 9, 18, 6, 4),
+        layout('stockouts', 9, 0, 4, 4), layout('stock_observed', 9, 12, 12, 4),
+        layout('inventory_totals', 9, 4, 4, 4), layout('stock_positions', 9, 8, 4, 4),
         withFilters(layout('inventory', 13, 0, 24, 8, null, [{column: 'sku', set: {inventory_sku: 'sku'}},
           {column: 'inventory_location_name', set: {inventory_location: 'inventory_location_name'}}]),
         'stock_search', 'inventory_location', 'inventory_sku'),
@@ -1115,13 +1119,19 @@ for (const report of reportLayouts) {
 }
 
 // Add navigation after unavailable reports and empty tabs have been removed.
-// A native text card takes one grid row and has no saved question or filters.
-export function withAdminLink(cards, adminUrl) {
+// Reserve room for the masking note in the public demo only.
+export function withAdminLink(cards, adminUrl, publicDemo = false) {
+  const maskedTabs = new Set(publicDemo
+    ? cards.filter(card => reportInputs.get(card.key)?.table === SUMMARY).map(card => card.tab)
+    : []);
+  const note = '  ·  DemoCo scales summary order counts for privacy. Individual orders won’t add up to these totals.';
+  const height = tab => maskedTabs.has(tab) ? 2 : 1;
   const tabs = [...new Set(cards.map(card => card.tab))];
-  const links = tabs.map(tab => ({tab, card_id: null, row: 0, col: 0, size_x: 24, size_y: 1,
+  const links = tabs.map(tab => ({tab, card_id: null, row: 0, col: 0, size_x: 24, size_y: height(tab),
     visualization_settings: {virtual_card: {display: 'text', visualization_settings: {}},
-      'dashcard.background': false, 'text.align_vertical': 'middle', text: `**[Open SourceMedium Admin ↗](${adminUrl})**`}}));
-  return [...links, ...cards.map(card => ({...card, row: card.row + 1}))];
+      'dashcard.background': false, 'text.align_vertical': 'middle',
+      text: `**[Open SourceMedium Admin ↗](${adminUrl})**${maskedTabs.has(tab) ? note : ''}`}}));
+  return [...links, ...cards.map(card => ({...card, row: card.row + height(card.tab)}))];
 }
 
 export function dashboards() {

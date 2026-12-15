@@ -202,7 +202,7 @@ const stockCover = products.map((product, i) => {
   return {store_id: 'store-1', product, variant: ['Natural', 'Black', 'Sand', 'Grey', 'Olive'][i], variant_key: 'Variant-' + (201 + i),
     available_units: available, sold_units: sold, other_source_units: other,
     cover_days: sold ? Math.round(Math.max(available, 0) * 280 / sold) / 10 : null,
-    sales_status: sold ? 'Sales observed' : other ? 'Sold only through other sources' : 'No recent sales'};
+    stock_timing: 'Since window start', sales_status: sold ? 'Sales observed' : other ? 'Sold only through other sources' : 'No recent sales'};
 }).sort((a, b) => (a.cover_days ?? Infinity) - (b.cover_days ?? Infinity));
 const ticketArrivals = dates.map((day, i) => ({day, tickets_received: [11, 8, 14, 10, 17, 6, 4][i % 7] + Math.floor(i / 7)}));
 const ticketClosures = dates.map((day, i) => ({day, closed_count: [9, 13, 8, 16, 12, 5, 3][i % 7] + Math.floor(i / 7)}));
@@ -439,8 +439,8 @@ export const rows = {
     ['Direct','No linked journey',20,7,4],['(other)','Paid search',6,2,1]
   ].map(([primary_label,discovery,orders,survey_orders,discount_orders],i) => ({primary_label,discovery,orders,survey_orders,discount_orders,order_key:'sample-'+i})),
   paid_attribution:[
-    {platform:'Meta',campaign:'Summer',creative:'Tote in motion',credit_scope:'Ad',spend:900,platform_conversions:31,first_credit:22,linear_credit:19.5,last_credit:18},
-    {platform:'Google',campaign:'Brand',creative:'Store name',credit_scope:'Brand',spend:320,platform_conversions:25,first_credit:0,linear_credit:0,last_credit:0}],
+    {platform:'Meta',campaign:'Summer',creative:'Tote in motion',credit_scope:'Ad',spend:900,platform_conversions:31,first_credit:22,linear_credit:19.5,last_credit:18,placement_count:2,listed_spend_share:1,listed_last_share:1},
+    {platform:'Google',campaign:'Brand',creative:'Store name',credit_scope:'Brand',spend:320,platform_conversions:25,first_credit:0,linear_credit:0,last_credit:0,placement_count:2,listed_spend_share:1,listed_last_share:1}],
   model_comparison:[
     {channel:'Paid search',first_credit:152,last_credit:119},
     {channel:'Organic search',first_credit:85,last_credit:94},
@@ -476,8 +476,7 @@ export const rows = {
     location, available_units: stock[i].reduce((total, n) => total + n, 0),
   })).sort((a, b) => b.available_units - a.available_units),
   inventory_totals: [{available_units: inventory.reduce((n, r) => n + r.inventory_quantity_available, 0),
-    out_of_stock_positions: inventory.filter(r => r.inventory_quantity_available <= 0).length, latest_stock_day: new Intl.DateTimeFormat('en-GB', {day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'})
-      .format(new Date(dates.at(-1) + 'T08:00:00Z')), eligible_positions: inventory.length}],
+    out_of_stock_positions: inventory.filter(r => r.inventory_quantity_available <= 0).length, oldest_stock_day: dates.at(-1), latest_stock_day: dates.at(-1), older_positions: 0, undated_positions: 0, eligible_positions: inventory.length}],
   fulfillment_summary:[{oldest_hours:Math.max(...fulfillment.map(r=>r.age_hours)),known_units:fulfillment.reduce((n,r)=>n+r.remaining_units,0),
     partial_orders:fulfillment.filter(r=>r.fulfillment_status==='Partially fulfilled').length}],
   support_summary:[{oldest_hours:Math.max(...tickets.map(r=>r.age_hours)),unassigned_tickets:tickets.filter(r=>r.team==='Unassigned').length}],
