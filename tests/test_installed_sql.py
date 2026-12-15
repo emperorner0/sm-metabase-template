@@ -50,15 +50,24 @@ def query(db, key, *, clock=None, **filters):
                               expression=exp.Where(this=ordered.this.copy().is_(exp.null()).not_()))
         if isinstance(node, exp.ArrayAgg) and isinstance(node.this, exp.Limit) and node.this.expression.name == "1":
             return exp.ArrayAgg(this=node.this.this.copy())
+        # GoogleSQL's DATE_ADD and DATE_SUB return a DATE; DuckDB's date arithmetic returns a TIMESTAMP.
+        if isinstance(node, (exp.DateAdd, exp.DateSub)):
+            shifted = node.copy()
+            shifted.set("this", node.this.transform(duckdb_syntax))
+            return exp.cast(shifted, "DATE")
         return node
 
     tree = statement(key, **filters)
     if clock:
-        # The clock is a UTC instant; CURRENT_DATE() is its UTC day, as in BigQuery.
-        tree = tree.transform(lambda node: exp.cast(exp.Literal.string(clock), "TIMESTAMPTZ")
+        # The clock is a UTC instant; CURRENT_DATE() is its UTC day, and CURRENT_DATE(zone) its day in
+        # that zone, as in BigQuery.
+        instant = lambda: exp.cast(exp.Literal.string(clock), "TIMESTAMPTZ")
+        tree = tree.transform(lambda node: instant()
                               if isinstance(node, exp.CurrentTimestamp)
                               else exp.cast(exp.Literal.string(clock[:10]), "DATE")
-                              if isinstance(node, exp.CurrentDate) and not node.this else node)
+                              if isinstance(node, exp.CurrentDate) and not node.this
+                              else exp.Anonymous(this="bq_safe_date", expressions=[instant(), node.this.copy()])
+                              if isinstance(node, exp.CurrentDate) else node)
     result = db.execute(tree.transform(duckdb_syntax).sql("duckdb"))
     return [dict(zip([col[0] for col in result.description], row)) for row in result.fetchall()]
 
@@ -265,6 +274,19 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual(periods(date="date BETWEEN DATE '2020-10-14' AND DATE '2020-10-20'"), [("Selected period", None, None, None)])
         same = query(self.db, "comparison", compare="'last_year'", compare2="'last_year'")
         self.assertEqual([r["period"] for r in same], ["Selected period", "Same period last year"], "a repeated comparison shows once")
+
+    def test_a_period_in_progress_leaves_out_today_unless_it_starts_today(self):
+        # Today's rows are a partial day: a period to date ends yesterday so its comparison holds whole
+        # days, and only a period starting today shows today so far.
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
+                           VALUES ('one', DATE '2020-10-14', 'online_dtc', 40, 1, 0)""")
+        def selected(date):
+            row = query(self.db, "comparison", clock="2020-10-14T12:00:00Z", date=date)[0]
+            return str(row["start_date"])[:10], str(row["end_date"])[:10], row["period_net_revenue"]
+
+        self.assertEqual(selected("date BETWEEN DATE '2020-10-11' AND DATE '2020-10-20'"), ("2020-10-11", "2020-10-13", 120))
+        self.assertEqual(selected("date >= DATE '2020-10-11'"), ("2020-10-11", "2020-10-13", 120))
+        self.assertEqual(selected("date BETWEEN DATE '2020-10-14' AND DATE '2020-10-20'"), ("2020-10-14", "2020-10-14", 40))
 
     def test_disjoint_dates_match_across_totals_and_trends(self):
         dates = "selected_calendar.date IN (DATE '2020-10-10', DATE '2020-10-14')"
@@ -600,18 +622,30 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual((loss["product_title"], loss["value_difference"]), ("Daily blend", -30))
         self.assertEqual(loss["share_of_total"], everything[0]["share_of_total"])
 
-        # A loss that deepens is not positive growth. A negative member also
-        # makes this an invalid composition, even for the profitable products.
+        # A loss that deepens is not positive growth. A negative member has a negative share of a
+        # positive total, so the shares still sum to one; a total at or below zero has no shares.
         self.db.execute("""
           UPDATE tenant_sm_transformed_v2.obt_order_lines
           SET order_line_product_gross_profit = CASE WHEN date = DATE '2020-10-10' THEN -5 ELSE -10 END
           WHERE product_id = 'p1'
         """)
         profit = query(self.db, "product_explorer", product_group="'product'", product_rank="'gross_profit'")
-        self.assertTrue(all(row["share_of_total"] is None for row in profit))
+        shares = {row["product_title"]: float(row["share_of_total"]) for row in profit}
+        self.assertAlmostEqual(shares["Daily blend"], -10 / 30)
+        self.assertAlmostEqual(sum(shares.values()), 1.0)
         loss = next(row for row in profit if row["product_title"] == "Daily blend")
         self.assertEqual(loss["value_difference"], -5)
         self.assertIsNone(loss["value_change"])
+        self.db.execute("""
+          UPDATE tenant_sm_transformed_v2.obt_order_lines SET order_line_product_gross_profit = -100
+          WHERE product_id = 'p1' AND date = DATE '2020-10-12'
+        """)
+        underwater = query(self.db, "product_explorer", product_group="'product'", product_rank="'gross_profit'")
+        self.assertTrue(all(row["share_of_total"] is None for row in underwater))
+        self.db.execute("""
+          UPDATE tenant_sm_transformed_v2.obt_order_lines SET order_line_product_gross_profit = -10
+          WHERE product_id = 'p1' AND date = DATE '2020-10-12'
+        """)
 
         self.db.execute("UPDATE tenant_sm_transformed_v2.obt_order_lines SET product_title='Daily blend' WHERE product_id='p2'")
         self.assertEqual([r["product_title"] for r in explore()][:2],
@@ -976,7 +1010,8 @@ class InstalledSql(unittest.TestCase):
                  'open' AS ticket_status, 'Normal' AS ticket_priority, 'Agent' AS ticket_assignee_full_name,
                  'Support' AS ticket_assignee_team_name, 'email' AS ticket_communication_channel, false AS is_ticket_from_agent,
                  TIMESTAMP '2020-10-12 08:00:00' AS ticket_created_at, TIMESTAMP '2020-10-12 08:00:00' AS ticket_created_at_local_datetime,
-                 spam AS is_ticket_spam
+                 spam AS is_ticket_spam, NULL::timestamp AS ticket_updated_at, NULL::timestamp AS ticket_closed_at,
+                 NULL::timestamp AS ticket_last_message_at
           FROM (VALUES ('real', false), ('unknown', NULL), ('spam', true)) t(key, spam);
           CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_ticket_messages AS
           SELECT 'one' AS sm_store_id, 'spam' AS sm_ticket_key, true AS is_message_from_agent, true AS is_message_public,
@@ -986,7 +1021,7 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual({r["backlog_total"] for r in query(self.db, "service_age")}, {2})
         created = "CAST(ticket_created_at_local_datetime AS DATE) = DATE '2020-10-12'"
         self.assertEqual([r["tickets_received"] for r in query(self.db, "ticket_arrivals", date=created)], [2])
-        [reply] = query(self.db, "first_reply", date=created)
+        [reply] = query(self.db, "first_reply", date="selected_calendar.date = DATE '2020-10-12'")
         self.assertEqual((reply["opened_count"], reply["replied_count"]), (2, 0))
 
     def test_subscription_list_uses_the_published_day_across_fall_back(self):
@@ -1027,7 +1062,7 @@ class InstalledSql(unittest.TestCase):
           INSERT INTO tenant_sm_transformed_v2.dim_stores VALUES ('west','America/Los_Angeles');
           CREATE TABLE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment AS
           SELECT 'west' AS sm_store_id, created::timestamptz AS order_created_at, NULL::timestamptz AS first_fulfilled_at,
-            NULL::timestamptz AS first_in_transit_at, NULL::timestamptz AS first_delivered_at
+            NULL::timestamptz AS first_in_transit_at, NULL::timestamptz AS first_delivered_at, 'unfulfilled' AS order_fulfillment_status
           FROM (VALUES ('2020-10-13 03:00:00Z'), ('2020-10-12 09:00:00Z'), ('2020-10-13 09:00:00Z')) t(created)
         """)
         # 03:00 UTC on Oct 13 is the evening of Oct 12 in Los Angeles.
