@@ -4,23 +4,11 @@ WITH eligible AS (
   FROM `DATASET.obt_orders` WHERE TRUE [[AND {{store}}]]
  ) selected_calendar WHERE {{date}} AND is_order_sm_valid AND sm_order_key IS NOT NULL
 ), signals AS (
- -- An order processed on a selected store-local day was processed on that UTC day or the day either
- -- side. Each branch applies the date filter to one shift of the signal's UTC partition day, so
- -- BigQuery reads only those partitions rather than the store's whole signal history.
+ -- One row per signal, so an order's signals can repeat a channel. Assignments below only test
+ -- whether an order has signals and read its distinct or greatest primary channel.
  SELECT sm_store_id, sm_order_key, sm_utm_final_source_priority, sm_marketing_channel FROM (
-  SELECT s.sm_store_id, s.sm_order_key, s.sm_utm_final_source_priority, s.sm_marketing_channel,
-   DATE_ADD(DATE(s.order_processed_at), INTERVAL 1 DAY) AS date
-  FROM `DATASET.fct_order_attribution_signals` s) selected_calendar WHERE {{date}}
- UNION DISTINCT
- SELECT sm_store_id, sm_order_key, sm_utm_final_source_priority, sm_marketing_channel FROM (
-  SELECT s.sm_store_id, s.sm_order_key, s.sm_utm_final_source_priority, s.sm_marketing_channel,
-   DATE(s.order_processed_at) AS date
-  FROM `DATASET.fct_order_attribution_signals` s) selected_calendar WHERE {{date}}
- UNION DISTINCT
- SELECT sm_store_id, sm_order_key, sm_utm_final_source_priority, sm_marketing_channel FROM (
-  SELECT s.sm_store_id, s.sm_order_key, s.sm_utm_final_source_priority, s.sm_marketing_channel,
-   DATE_SUB(DATE(s.order_processed_at), INTERVAL 1 DAY) AS date
-  FROM `DATASET.fct_order_attribution_signals` s) selected_calendar WHERE {{date}}
+-- @include signals_selected
+ )
 ), assignments AS (
  SELECT o.sm_store_id,o.sm_order_key,
  CASE WHEN COUNT(s.sm_order_key)=0 THEN 'No signals'

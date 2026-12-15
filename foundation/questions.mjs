@@ -142,7 +142,7 @@ const SUPPORT_QUEUE_SOURCE = {obt_customer_support_tickets: [...CUSTOMER_SERVICE
 const INVENTORY_QUEUE_SOURCE = {obt_inventory_positions: [...INVENTORY_SOURCE.obt_inventory_positions, 'product_variant_title',
   'inventory_quantity_on_hand', 'inventory_quantity_committed', 'inventory_quantity_incoming']};
 const ELIGIBLE_ORDERS_SOURCE = {obt_orders: ['sm_store_id','sm_order_key','order_processed_at_local_datetime','is_order_sm_valid']};
-const ATTRIBUTION_SOURCE = {...ELIGIBLE_ORDERS_SOURCE, fct_order_attribution_signals: ['sm_store_id', 'sm_order_key', 'sm_marketing_channel', 'sm_utm_final_source_priority', 'order_processed_at']};
+const ATTRIBUTION_SOURCE = {...ELIGIBLE_ORDERS_SOURCE, fct_order_attribution_signals: ['sm_store_id', 'sm_order_key', 'sm_marketing_channel', 'sm_utm_final_source_priority', 'order_processed_at', 'order_processed_at_local_datetime']};
 const JOURNEY_SOURCE = {
   obt_orders: [...ELIGIBLE_ORDERS_SOURCE.obt_orders,'sm_channel','sm_valid_order_index','is_recurring_subscription_order'],
   obt_purchase_journeys_with_mta_models: ['sm_store_id','purchase_sm_order_key','purchase_local_datetime','sm_event_name',

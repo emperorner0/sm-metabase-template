@@ -1276,7 +1276,8 @@ class InstalledSql(unittest.TestCase):
             ('one','a',true),('one','b',true),('one','c',true),('one','d',true),('one','e',false),
             ('two','a',true)) t(sm_store_id, sm_order_key, is_order_sm_valid);
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
-          SELECT *, TIMESTAMP '2020-10-12 15:00:00' AS order_processed_at FROM (VALUES
+          SELECT *, TIMESTAMP '2020-10-12 15:00:00' AS order_processed_at,
+            TIMESTAMP '2020-10-12 08:00:00' AS order_processed_at_local_datetime FROM (VALUES
             ('one','a',1,'Email'),('one','a',1,'Email'),('one','b',2,'Search'),
             ('one','c',1,'Search'),('one','c',1,'Email'),('two','a',1,'Paid')) t(sm_store_id, sm_order_key, sm_utm_final_source_priority, sm_marketing_channel)
         """)
@@ -1302,9 +1303,11 @@ class InstalledSql(unittest.TestCase):
           SELECT 'one' AS sm_store_id, k AS sm_order_key, true AS is_order_sm_valid, DATE '2020-10-12' AS order_processed_at_local_datetime
           FROM (VALUES ('evening'), ('morning'), ('far')) t(k);
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
-          SELECT 'one' AS sm_store_id, k AS sm_order_key, 1 AS sm_utm_final_source_priority, c AS sm_marketing_channel, ts::timestamp AS order_processed_at
-          FROM (VALUES ('evening','Email','2020-10-13 05:00:00'), ('morning','Search','2020-10-11 22:00:00'),
-                       ('far','Paid','2020-10-16 00:00:00')) t(k, c, ts)
+          SELECT 'one' AS sm_store_id, k AS sm_order_key, 1 AS sm_utm_final_source_priority, c AS sm_marketing_channel,
+            ts::timestamp AS order_processed_at, local::timestamp AS order_processed_at_local_datetime
+          FROM (VALUES ('evening','Email','2020-10-13 05:00:00','2020-10-12 22:00:00'),
+                       ('morning','Search','2020-10-11 22:00:00','2020-10-12 08:00:00'),
+                       ('far','Paid','2020-10-16 00:00:00','2020-10-12 12:00:00')) t(k, c, ts, local)
         """)
         result = query(self.db, "attribution", date="selected_calendar.date = DATE '2020-10-12'")
         self.assertEqual({r["marketing_channel"]: r["attributed_orders"] for r in result}, {"Email": 1, "Search": 1, "No signals": 1})
@@ -1317,7 +1320,7 @@ class InstalledSql(unittest.TestCase):
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
           SELECT 'one' AS sm_store_id, i::varchar AS sm_order_key, 1 AS sm_utm_final_source_priority,
             CASE WHEN i < 2 THEN 'Other channels' WHEN i = 99 THEN '(other)' ELSE 'Channel ' || lpad(i::varchar, 3, '0') END AS sm_marketing_channel,
-            TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at
+            TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at, TIMESTAMP '2020-10-12 12:00:00' AS order_processed_at_local_datetime
           FROM range(100) t(i)
         """)
         result = query(self.db, "attribution", date="selected_calendar.date = DATE '2020-10-12'")
