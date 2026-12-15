@@ -313,7 +313,7 @@ export const questions = [
     columns: {measure_period: {column_title: 'Measure / period', text_wrapping: true}, display_value: {column_title: 'Value'}, value_change: {column_title: 'Change'}},
     metrics: pick(summaryMetrics, 'net_revenue', 'summary_orders', 'ad_spend', 'mer')},
   {key: 'trend', dateAlias: 'selected_calendar.date', name: 'Net revenue by day', table: SUMMARY, date: 'date', display: 'line', settings: trendLine('net_revenue', 'Net revenue'),
-    description: 'Daily or cumulative values (Trend values), with Compare with dashed, day for day. Cumulative values sum each day from the period start, so ratios stay ratios of sums. Missing days are gaps.',
+    description: 'Daily or cumulative values (Trend values), with Compare with dashed, day for day. Cumulative values sum each day from the period start, so ratios stay ratios of sums, and Compare with ends on its whole-period total, as the summary compares. Missing days are gaps.',
     metrics: {...summaryMetrics, sessions: 'website_sessions_summary'},
     variants: [
       {key: 'trend_orders', name: 'Orders by day', display: 'line', settings: trendLine('summary_orders', 'Orders')},
@@ -326,7 +326,7 @@ export const questions = [
       ...showing(['date', 'net_revenue_difference', 'net_revenue_change', 'comparison_date', 'net_revenue', 'compare_net_revenue']),
       'table.column_widths': [135, 106, 102, 149]},
     columns: headings({net_revenue_difference: 'Change', net_revenue_change: '% change'}),
-    description: 'The three selected dates whose net revenue moved most against the same day of Compare with.',
+    description: 'The three selected dates whose net revenue moved most against the same day of Compare with. A published day with no sales in the selected channel counts as zero.',
     metrics: pick(summaryMetrics, 'net_revenue')},
   {key: 'contributions', dateAlias: 'selected_calendar.date', name: 'Sales channel contributions', table: SUMMARY, date: 'date', settings: {...showing(['channel','net_revenue_difference','period_net_revenue','compare_net_revenue']), ...changeColors('net_revenue_difference')},
     description: 'Net revenue by valid sales channel against Compare with, largest absolute change first. Blank changes mean comparison is off or a store has no rows in one period.',
@@ -344,7 +344,7 @@ export const questions = [
     description: 'Published order measures, not unique buyers, against Compare with. Adjustments can affect revenue and counts independently, so the unclassified balance has no per-order average.'},
   {key: 'business', dateAlias: 'selected_calendar.date', name: 'Business summary', table: SUMMARY, date: 'date', settings: showing(BUSINESS,
     ['period', 'net_revenue', 'summary_orders', 'net_revenue_per_summary_order', 'ad_spend', 'mer', 'sessions']),
-    description: 'Revenue changes compare adjacent complete periods in the selection. Percentages require positive prior revenue. Summary measures by Day, Week (Monday start) or Month (Period), with the selected period total first, followed by periods newest first. Edge periods the dates only partly cover are marked partial.',
+    description: 'Revenue changes compare adjacent complete periods in the selection. Percentages require positive prior revenue. New and repeat revenue count refunds on the order\'s day, so the repeat share is of their sum, not of net revenue. Summary measures by Day, Week (Monday start) or Month (Period), with the selected period total first, followed by periods newest first. Edge periods the dates only partly cover are marked partial.',
     metrics: {...summaryMetrics, sessions: 'website_sessions_summary'},
     variants: [
       {key: 'business_revenue', name: 'Sales vs prior complete interval', display: 'table', settings: {...showing(BUSINESS,
@@ -372,10 +372,10 @@ export const questions = [
   {key: 'paid_channel', name: 'Ad platform economics', table: ADS, date: 'date',
     description: 'Per advertising platform across all sales channels. Platform attribution can overlap; ROAS is not MER or incrementality. Check currency and volume.',
     metrics: paidMetrics},
-  {key: 'paid_trend', name: 'Ad platform trend', table: ADS, date: 'date', display: 'line',
+  {key: 'paid_trend', dateAlias: 'selected_calendar.date', name: 'Ad platform trend', table: ADS, date: 'date', display: 'line',
     settings: {'graph.dimensions': ['period', 'ad_platform'], 'graph.show_legend': true, 'graph.metrics': ['value'], 'graph.x_axis.title_text': 'Period',
       'graph.y_axis.title_text': 'Trend measure'},
-    description: 'The Trend measure by Day, Week or Month for the seven ad platforms with the most impressions, the rest as Other. Ratios are recomputed from each line\'s sums.',
+    description: 'The Trend measure by Day, Week or Month for the seven ad platforms with the most impressions, the rest as Other. Ratios are recomputed from each line\'s sums. A week or month the dates only partly cover holds only those days; a period in progress ends yesterday.',
     metrics: pick(paidMetrics, 'ad_spend', 'impressions', 'clicks', 'platform_conversions', 'platform_revenue')},
   {key: 'paid_breakdown', dateAlias: 'selected_calendar.date', name: 'Spend breakdown', table: ADS, date: 'date',
     description: 'The ten largest by spend, broken down by ad platform, campaign, campaign type or tactic, against Compare with. Shares are of all spend in the selection.',
@@ -392,7 +392,7 @@ export const questions = [
   {key: 'paid_campaign', dateAlias:'selected_calendar.date', name: 'Higher spend, lower ROAS first', table: ADS, date: 'date',
     settings: {...showing(CAMPAIGN_COLUMNS, CAMPAIGN_COLUMNS.slice(0, -1)), ...changeColors('roas_difference'), 'table.column_widths': [154, 102, 96]},
     columns: {campaign_name: {column_title: 'Campaign', text_wrapping: true}, ...headings({ad_spend_difference: 'Δ spend', roas_difference: 'Δ ROAS', review: 'Review'})},
-    description: 'Up to 200 campaigns. Higher spend and lower platform ROAS against Compare with appear first. ROAS change is in multiples. Campaign identity includes platform, account and campaign ID; platform-reported attribution and conversions. Select a campaign name to filter by it.',
+    description: 'Up to 200 campaigns. Higher spend and lower platform ROAS against Compare with appear first. ROAS change is in multiples. Campaign identity includes platform, account and campaign ID; spend without a campaign ID is left out here and counted in Ad platform economics. Platform-reported attribution and conversions. Select a campaign name to filter by it.',
     metrics: campaignMetrics},
   {key:'creative_coverage', name:'Spend linked to a creative ID · all formats', table: ADS, date:'date',
     requires:{[ADS]:['ad_creative_id']}, metrics:pick(paidMetrics,'ad_spend'), columns:headings({linked_share:'Linked share',unlinked_spend:'Without creative ID',ad_spend:'All spend'}),
@@ -418,12 +418,12 @@ export const questions = [
     description: 'Creatives that started spending in the selection, by the week (Monday start) of their first spend, beside those already running. Shares are of creative spend in the selection.',
     metrics: pick(paidMetrics, 'ad_spend', 'click_through_rate', 'platform_roas')},
   {key: 'creative_assets', name: 'Current creative assets', table: ASSETS,
-    requires: {[ASSETS]: ['sm_store_id', 'source_system', 'ad_creative_id', 'ad_id', 'asset_role', 'asset_text',
+    requires: {[ASSETS]: ['sm_store_id', 'source_system', 'ad_creative_id', 'ad_campaign_id', 'ad_id', 'asset_role', 'asset_text',
       'asset_image_url', 'asset_video_url', 'asset_video_id', 'asset_id', 'asset_link_url', 'asset_pinned_position', 'asset_performance_label', 'asset_status', 'sm_ad_creative_asset_key']},
     columns: {image_url: image, video_url: {...link, link_text: 'Open video'}, destination_url: link, ads: {column_title: 'Ads'},
       asset_pinned_position: {column_title: 'Pinned position'}, asset_performance_label: {column_title: 'Platform rating'},
       asset_status: {column_title: 'Platform status'}},
-    description: 'One row per published asset, the first 500 by store, ad platform and creative. Ads counts the creative\'s ads that carry it (blank for assets in no ad), and the platform columns list every value those ads report. Select a creative in the ranking or filter by asset type. Includes assets without spend and videos whose platform supplies only an ID. Inventory reflects current state across all dates.'},
+    description: 'One row per published asset, the first 500 by store, ad platform and creative. Ads counts the creative\'s ads that carry it (blank for assets in no ad), and the platform columns list every value those ads report. Select a creative in the ranking or filter by asset type. Includes assets without spend and videos whose platform supplies only an ID. Inventory reflects current state across all dates. Ad platform and Campaign ID narrow it; campaign, ad set and ad names do not, since assets carry only IDs.'},
   {key: 'creatives', dateAlias: 'selected_calendar.date', name: 'Creatives', table: ADS, date: 'date', settings: {
       ...changeColors('platform_roas_change'), 'table.column_widths': [151, 103, 96],
       ...showing(['creative_title', 'ad_spend', 'platform_roas', 'ad_spend_change', 'platform_roas_change', 'platform_conversions', 'image_url',
@@ -445,7 +445,7 @@ export const questions = [
   {key: 'product_explorer', dateAlias: 'selected_calendar.date', name: 'Products: first 200', table: ORDER_LINES, date: PROCESSED,
     requires: {[ORDER_LINES]: PRODUCT_COLUMNS},
     ...productTable,
-    description: 'Every product or variant (Group by) by Rank by value, largest first, up to the first 200. Find a product keeps those whose product or variant title contains the text, or whose product ID, variant ID or a SKU sold is exactly it, before the 200 are counted. Share of total stays against all products. Valid orders by processed date. Check missing and zero-cost lines before relying on gross profit.'},
+    description: 'Every product or variant (Group by) by Rank by value, largest first, up to the first 200. Find a product keeps those whose product or variant title contains the text, or whose product ID, variant ID or a SKU sold is exactly it, before the 200 are counted. Share of total stays against all products, so shares add up to the total: a product with a negative value has a negative share, and there are no shares when the total is not above zero. Valid orders by processed date. Check missing and zero-cost lines before relying on gross profit.'},
   {key: 'retention_channels', name: 'Acquisition channels in this window', table: COHORTS,
     columns: headings({acquisition_channel: 'Acquisition channel', coverage: 'Status'}),
     description: 'Channels with first-month customers at any selected store before segment filters. With no channel selected, Online DTC is preferred when available.'},
@@ -456,7 +456,7 @@ export const questions = [
       lifetime_revenue_per_customer:'Rev / buyer', gross_profit_lifetime_value:'GP / buyer', active_customers:'Returning'})},
     description:'Return rate vs the preceding acquisition month in the same store and channel, in percentage points. Revenue and gross profit per original customer are cumulative through the selected month of age. Missing costs can overstate profit.'},
   {key: 'retention', name: 'Cohort curves', table: COHORTS,
-    description: 'Six cohorts (Chart cohorts) through the As-of month, by age. Rate measure is monthly retention or the share who purchased a second time; Value measure is gross profit or revenue per cohort customer. Compare equal elapsed ages.',
+    description: 'Six cohorts (Chart cohorts) through the As-of month (at most the latest completed month), by age. Rate measure is monthly retention or the share who purchased a second time; Value measure is gross profit or revenue per cohort customer. Compare equal elapsed ages.',
     variants: [
       {key: 'retention_curve', name: 'Cohort rate by age', display: 'line', settings: {'graph.dimensions': ['month_age', 'cohort'], 'graph.show_legend': true,
         'graph.metrics': ['cohort_rate'], 'graph.x_axis.title_text': 'Months since first order', 'graph.y_axis.title_text': 'Rate measure'}},
@@ -476,17 +476,18 @@ export const questions = [
       {key: 'geography_orders_total', name: 'Valid orders', display: 'smartscalar', settings: scalar('orders')},
       {key: 'geography_coverage', name: 'Two-letter code coverage', display: 'smartscalar', columns: headings({mapped_coverage: 'Two-letter code coverage'}), settings: scalar('mapped_coverage')}]},
   {key: 'geography', dateAlias: 'selected_calendar.date', name: 'Countries by revenue movement', table: ORDERS, date: PROCESSED, settings: {...changeColors('net_revenue_change'),
-      ...showing(['country', 'net_revenue_difference','net_revenue', 'net_revenue_change', 'orders', 'net_revenue_per_order', 'share_of_net_revenue', 'compare_net_revenue'])},
+      ...showing(['country', 'net_revenue_difference','net_revenue', 'net_revenue_change', 'orders', 'net_revenue_per_order', 'share_of_net_revenue', 'compare_net_revenue', 'map_orders'],
+        ['country', 'net_revenue_difference','net_revenue', 'net_revenue_change', 'orders', 'net_revenue_per_order', 'share_of_net_revenue', 'compare_net_revenue'])},
     requires: SHIPPING,
-    description: 'Valid orders by shipping country and processed date, with revenue change against Compare with. Select a country to see its regions. Select one store: currencies can differ between stores.',
+    description: 'Valid orders by shipping country and processed date, with revenue change against Compare with; a country that sold only in Compare with shows its decline. Net revenue here counts refunds against the order, so it can differ from the summary, which counts them on the refund\'s day. Select a country to see its regions. Select one store: currencies can differ between stores.',
     variants: [{key: 'geography_map', name: 'Valid orders by country', display: 'map',
-      settings: {'map.type': 'region', 'map.region': 'world_countries', 'map.dimension': 'country', 'map.metric': 'orders'}}]},
+      settings: {'map.type': 'region', 'map.region': 'world_countries', 'map.dimension': 'country', 'map.metric': 'map_orders'}}]},
   {key: 'geography_regions', dateAlias: 'selected_calendar.date', name: 'Regions by revenue movement', table: ORDERS, date: PROCESSED,
     columns: headings({net_revenue_difference: 'Change', net_revenue_change: '% change', net_revenue: 'Revenue'}),
     settings: {...changeColors('net_revenue_change'), 'table.column_widths': [84, 82, 103, 105, 104],
       ...showing(['country', 'region', 'net_revenue_difference','net_revenue', 'net_revenue_change', 'orders', 'net_revenue_per_order', 'compare_net_revenue'])},
     requires: SHIPPING,
-    description: 'Valid orders by shipping region in the selected country (every country when none is selected). US states, territories and military destinations use postal codes. Destinations without a map shape remain in this table. Select a region to scope the totals and orders.'},
+    description: 'Valid orders by shipping region in the selected country (every country when none is selected); a region that sold only in Compare with shows its decline. US states, territories and military destinations use postal codes. Destinations without a map shape remain in this table. Select a region to scope the totals and orders.'},
   {key: 'geography_states', name: 'Valid orders by US state', table: ORDERS, date: PROCESSED, display: 'map',
     settings: {'map.type': 'region', 'map.region': 'us_states', 'map.dimension': 'region', 'map.metric': 'orders'},
     requires: SHIPPING,
@@ -622,12 +623,12 @@ export const questions = [
     settings: {'table.column_formatting': [{...heat('rate')['table.column_formatting'][0], min_type: 'custom', min_value: 0, max_type: 'custom', max_value: 100, columns: ['month_1','month_2','month_3','month_6','month_12']}]}},
   {key: "cancel_reasons", name: "Why subscriptions ended", table: "obt_subscriptions", date: "subscription_cancelled_date",
     requires: {"obt_subscriptions": ["sm_store_id", "platform", "subscription_id", "subscription_cancelled_date", "cancellation_reason", "product_title", "sku", "variant_id", "order_interval_frequency", "order_interval_unit"]},
-    description: "Cancellations by recorded reason, product variant and billing cadence in the selected period. This breakdown includes subscriptions cancelled on their signup day. Only Skio includes these same-day cancellations in movement totals. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
+    description: "Cancellations by recorded reason, product variant and billing cadence in the selected period. This breakdown includes subscriptions cancelled on their signup day. Only Skio includes these same-day cancellations in movement totals. Unrecorded reasons stay visible. Above 100 combinations, the rest are combined in All other, listed last. Save rates require cancellation-flow entries and outcomes.",
     settings: showing(["reason", "ended", "product", "variant", "cadence"]),
     columns: headings({"reason": "Cancellation reason", "product": "Product","variant":"Variant", "cadence": "Billing cadence", "ended": "Subscriptions ended"})},
-  {key: "mrr_exposure", currencyBasis: "source", name: "MRR and recovery by provider", table: "dim_subscriptions", hideWhenEmpty: true,
+  {key: "mrr_exposure", currencyBasis: "source", name: "Current MRR and recovery by provider", table: "dim_subscriptions", hideWhenEmpty: true,
     requires: {"dim_subscriptions": ["sm_store_id", "platform", "subscription_currency_code", "subscription_mrr", "is_dunning", "is_active", "is_bundle_component"]},
-    description: "Known monthly revenue by provider and currency, excluding bundle components. Recovery inside active MRR already counts toward the total (including Recharge retries). Other recovery can include failed Skio payments. Blank recovery means unsupported. Check unknown amounts before forecasting.",
+    description: "Known monthly revenue by provider and currency as of now, whatever the selected dates, excluding bundle components. Recovery inside active MRR already counts toward the total (including Recharge retries). Other recovery can include failed Skio payments. Blank recovery means unsupported. Check unknown amounts before forecasting.",
     settings: showing(["platform", "currency", "monthly_run_rate", "active_recovery_mrr", "at_risk_mrr", "unknown_mrr_subscriptions", "excluded_bundles"]),
     columns: headings({"platform":"Provider", "active_recovery_mrr":"Recovery inside active MRR", "currency": "Currency", "monthly_run_rate": "Known monthly run rate", "unknown_mrr_subscriptions": "Subscriptions with unknown run rate", "at_risk_mrr": "Recovery outside active MRR", "excluded_bundles": "Excluded bundle components"})},
   {key: "collections", currencyBasis: "source", name: "Collected subscription revenue", table: "obt_subscription_charges", date: "charge_process_date",
@@ -682,8 +683,9 @@ export const questions = [
     description: "Tickets created in the selected period that the help desk marks closed without a close time. Tickets closed and resolution time do not count them.",
     display: "scalar", settings: neutralScalar("undated_closed")},
   {key: "first_reply", name: "Time to first recorded agent response", table: "obt_customer_support_tickets", date: "ticket_created_at_local_datetime",
-    requires: {"obt_customer_support_tickets": ["sm_store_id", "sm_ticket_key", "source_system", "ticket_created_at", "is_ticket_from_agent", "ticket_created_at_local_datetime", "ticket_communication_channel", "is_ticket_spam"], "obt_customer_support_ticket_messages": AGENT_REPLY_FIELDS},
-    description: "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
+    dateAlias: 'selected_calendar.date', dateField: {table: SUMMARY, column: 'date'},
+    requires: {"obt_customer_support_tickets": ["sm_store_id", "sm_ticket_key", "source_system", "ticket_created_at", "is_ticket_from_agent", "ticket_created_at_local_datetime", "ticket_communication_channel", "is_ticket_spam", "ticket_status", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at"], "obt_customer_support_ticket_messages": AGENT_REPLY_FIELDS},
+    description: "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Tickets still waiting count at their wait so far, so while any wait the median is a lower bound that can still rise; a ticket closed without a response is left out. Counts show response coverage by desk.",
     settings: showing(["source_system", "channel", "first_reply_hours", "replied_count", "opened_count"]),
     columns: headings({"source_system": "Help desk", "channel": "Channel", "opened_count": "Tickets opened", "replied_count": "Recorded responses", "first_reply_hours": "Estimated median first reply (hours)"})},
   {...journey, key: 'journey_health', name: 'Online cohort coverage',
@@ -704,7 +706,7 @@ export const questions = [
     requires: {...JOURNEY_SOURCE, fct_order_attribution_signals: [...ORDER_EVIDENCE_FIELDS, 'order_processed_at', 'attribution_signal_parsed']},
     description: 'Evidence for the selected example within the active online cohort, store and dates. Select a label again after changing the cohort.'},
   {key:'paid_attribution', experimental:true,table:'rpt_ad_attribution_performance_daily',date:'date',name:'Creative credit by touch date',
-    requires:{rpt_ad_attribution_performance_daily:['sm_store_id','date','source_system','ad_campaign_name','ad_name','ad_group_id','ad_id','ad_campaign_id','sm_channel','ad_campaign_tactic','waterfall_level','ad_spend','ad_platform_reported_conversions','sm_first_touch_conversions','sm_linear_conversions','sm_last_touch_conversions']},
+    requires:{rpt_ad_attribution_performance_daily:['sm_store_id','date','source_system','ad_campaign_name','ad_name','ad_group_id','ad_group_name','ad_id','ad_campaign_id','sm_channel','ad_campaign_tactic','waterfall_level','ad_spend','ad_platform_reported_conversions','sm_first_touch_conversions','sm_linear_conversions','sm_last_touch_conversions']},
     description:'Top 100 placements by spend. List shares cover all displayed placements together, divided by the full filtered spend or last-touch credit. Matching names show campaign / ad group / ad IDs. Brand, channel-only and non-DTC rows retain spend without modeled credit. Recent touch dates may still gain credit. Platform claims can overlap.',
     settings: showing(['creative','spend','platform_conversions','first_credit','linear_credit','last_credit','platform','campaign','credit_scope','placement_count','listed_spend_share','listed_last_share']),
     columns: headings({platform:'Platform',campaign:'Campaign',creative:'Creative',credit_scope:'Scope',spend:'Spend',platform_conversions:'Platform conversions',first_credit:'First credit',linear_credit:'Linear credit',last_credit:'Last credit',placement_count:'Total placements',listed_spend_share:'List share of spend',listed_last_share:'List share of last credit'})},
@@ -722,8 +724,8 @@ export const questions = [
     display: 'bar', settings: {'graph.dimensions': ['snapshot_date'], 'graph.metrics': ['open_count'], 'graph.x_axis.title_text': 'Snapshot date (UTC)', 'graph.y_axis.title_text': 'Open tickets', series_settings: {open_count: {title: 'Open tickets'}}}},
   {key: "shipping_speed", name: "Weekly shipping times (estimated median hours)", table: "rpt_shopify_order_fulfillment", date: "order_created_at",
     dateAlias: 'selected_calendar.date', dateField: {table: SUMMARY, column: 'date'},
-    requires: {"rpt_shopify_order_fulfillment": ["sm_store_id", "order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at"]},
-    description: "Orders created on the selected days in their store’s time zone. Hours to first shipment run from order creation to the first observed successful fulfillment. Transit runs from that shipment’s observed dispatch to delivery; later shipments are not timed. Counts show timing coverage.",
+    requires: {"rpt_shopify_order_fulfillment": ["sm_store_id", "order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at", "order_fulfillment_status", "fulfillable_quantity"]},
+    description: "Orders created on the selected days in their store’s time zone. Hours to first shipment run from order creation to the first observed successful fulfillment. Transit runs from that shipment’s observed dispatch to delivery; later shipments are not timed. Orders still open or in transit count at their time so far, so a week with any still running shows a lower bound that can still rise; an order with nothing left to ship is left out. Counts show finished timings.",
     settings: showing(["created_week", "fulfill_hours", "transit_hours", "eligible_orders", "observed_ships", "observed_deliveries"]),
     columns: headings({"created_week": "Order creation week", "eligible_orders": "Eligible orders", "observed_ships": "Observed first shipments", "fulfill_hours": "Hours to first shipment", "observed_deliveries": "Observed transit times", "transit_hours": "Transit hours, first shipment"}),
     variants: [{key: 'shipping_speed_trend', name: 'Estimated median shipping times (hours)', display: 'line', settings: {
@@ -735,7 +737,7 @@ export const questions = [
       ['sm_store_id', 'report_data', 'status_detail']), 'table.column_widths': [76, 102, 182]},
     description: 'Every source the dashboards read, for each store. Missing and unpublished sources appear first. Select Connect to open the store’s customer workspace. Coverage is independent of report dates.'},
   {key: 'data_health', name: 'Latest published data by source', table: DICTIONARY, metadata: true,
-    description: 'The latest published data date of each source the foundation reads. Pipeline freshness, period completeness and quality checks are not published.'},
+    description: 'The latest published data date of every table the dashboards read, oldest first. With several stores, each date is the oldest store\'s, and a table is fresh only when every store\'s is. Pipeline freshness, period completeness and quality checks are not published.'},
   {key: 'metric_catalog', name: 'Published metrics', table: 'dim_semantic_metric_catalog', metadata: true,
     settings: {...showing(['metric_label', 'metric_description', 'metric_unit', 'metric_category', 'metric_name', 'source_model', 'time_basis', 'also_known_as', 'calculation']),
       'table.column_widths': [136, 320]}, columns: {metric_label: {text_wrapping: true}, metric_description: {text_wrapping: true}, calculation: {text_wrapping: true}},
@@ -766,7 +768,7 @@ export const columnTitles = {
   discounts: 'Discounts', demand_before_returns: 'Demand before returns', refunds: 'Refunds', spend_per_order: 'Spend / order',
   spend_per_session: 'Spend / session', spend_share_of_revenue: 'Spend / net revenue', new_revenue: 'New purchase revenue',
   new_orders: 'New purchase orders', new_revenue_per_order: 'New revenue / order', repeat_revenue: 'Repeat purchase revenue',
-  repeat_orders: 'Repeat purchase orders', repeat_revenue_per_order: 'Repeat revenue / order', repeat_share_of_revenue: 'Repeat / net revenue',
+  repeat_orders: 'Repeat purchase orders', repeat_revenue_per_order: 'Repeat revenue / order', repeat_share_of_revenue: 'Repeat share of new + repeat',
   ad_platform: 'Ad platform', ad_account_id: 'Account ID', ad_campaign_id: 'Campaign ID', campaign_name: 'Campaign',
   creative_id: 'Creative ID', creative_title: 'Creative', creative_body: 'Body', call_to_action: 'Call to action', ad_url: 'Ad',
   creative_format: 'Format', first_spend: 'First spend', launched: 'Launched', creatives: 'Creatives',
@@ -781,7 +783,7 @@ export const columnTitles = {
   value_change: 'Change %', refund_rate: 'Refund rate', ordered_units: 'Units ordered', refunded_units: 'Units refunded',
   refund_amount: 'Refunds', product_gross_profit: 'Gross profit', missing_cost_lines: 'Lines missing cost', zero_cost_lines: 'Lines at zero cost',
   units: 'Net units', share_of_net_revenue: 'Share of net revenue', mapped_coverage: 'Mapped-order coverage',
-  country: 'Country', region: 'Region', orders: 'Orders', order_name: 'Order', order_key: 'Order key', order_id: 'Order ID',
+  country: 'Country', region: 'Region', orders: 'Orders', map_orders: 'Orders', order_name: 'Order', order_key: 'Order key', order_id: 'Order ID',
   processed_at: 'Processed (store time)', created_at: 'Created (store time)', order_type: 'Order type', payment_status: 'Payment status',
   is_valid: 'Valid', cart_units: 'Items', source_medium: 'Source / medium', sales_channel: 'Sales channel', source_system: 'Source system',
   customer_order_number: 'Customer order number', products: 'Products', shipping: 'Shipping', taxes: 'Taxes', total_revenue: 'Total revenue',
@@ -851,7 +853,7 @@ export const outputFormats = {
   multiple_channels:'count', same_day:'count', after_week:'count', measured:'count', survey_orders:'count', discount_orders:'count',
   first_credit: 'number',
   first_reply_hours: 'number',
-  fulfill_hours: 'number',
+  fulfill_hours: 'number', ship_hours: 'number', reply_hours: 'number',
   last_credit: 'number',
   month_1: 'number',
   month_12: 'number',
@@ -882,7 +884,7 @@ export const outputFormats = {
   new_revenue_per_order: 'currency', repeat_revenue_per_order: 'currency', repeat_share_of_revenue: 'percent',
   product_gross_profit: 'currency', gross_profit_lifetime_value: 'currency', lifetime_revenue_per_customer: 'currency',
   net_revenue_difference: 'currency', units: 'count', summary_orders: 'count', new_orders: 'count', repeat_orders: 'count',
-  days_with_rows: 'count', days: 'count', orders: 'count', ordered_units: 'count', refunded_units: 'count', missing_cost_lines: 'count',
+  days_with_rows: 'count', days: 'count', orders: 'count', map_orders: 'count', ordered_units: 'count', refunded_units: 'count', missing_cost_lines: 'count',
   zero_cost_lines: 'count', second_purchase_customers: 'count', active_customers: 'count', cohort_size: 'count', customers: 'count',
   second_purchase_rate: 'percent', retention_rate: 'percent', cohort_rate: 'percent', cohort_value: 'currency',
   rate: 'percent', value: 'number', month_age: 'number', position: 'identifier', period_position: 'identifier', day_index: 'number',
@@ -899,6 +901,7 @@ export const outputFormats = {
 };
 /** Outputs that are labels, dates or identifiers rather than measures. */
 export const outputDimensions = [
+  'selection_last_index', 'comparison_last_index', 'latest', 'cutoff',
   'sm_order_key','opener','closer','journey_status','primary_channel','survey','discount','primary_label','discovery',
   'platform','campaign','creative','credit_scope','selected_display', 'prior_display', 'change_display', 'sm_channel', 'available', 'chosen', 'acquisition_channel', 'coverage', 'stock_sku','review','previous_month','period_presence','ranked_measure','can_compare','platform_key','comparable','running_sums','updates_through','synced_at','kept_channel','is_open_failure','is_upcoming','variant_label','is_agent_handled','sku','table_name','dataset_name','connector','reporting_today','is_valid','order_period','order_key','selected_dates','prior_dates','before_sales','oldest_stock_day','stock_timing','latest_stock_day','stock_status','sales_status','is_open','snapshot_date','observed_utc','paid_day','variant','subscriber_cohort_month',"signup_month","reason","product","cadence","currency","billing_type","billing_state","charge","due","failure","retry","seq","renewed","variant_key","next_due","team","first_reply","created_week","channel_rank","signup_day",'report_data', 'status_detail', 'connect_action', 'connector_url', 'shopify_admin_url', 'help_desk_url', 'subject', 'priority', 'assignee', 'age_band', 'fulfillment_status', 'location', 'snapshot_utc', 'created_utc', 'availability', 'order_day', 'is_order_sm_valid', 'measure_period', 'display_value', 'date', 'month', 'day', 'period', 'period_start', 'first_date', 'last_date', 'item', 'measure', 'label',
   'kind', 'mode', 'purchase_type', 'ad_platform', 'line', 'campaign_name', 'product_title', 'product_label', 'variant_title', 'product_key', 'product_id', 'variant_id', 'skus', 'cohort',
@@ -1013,7 +1016,7 @@ function baseDashboards() {
         layout('journey_evidence',30,0,24,6,null,[{column:'primary_label', set:{journey_example:'order_key'}}]),
         withFilters(layout('journey_order',36,0,24,4),'journey_example'),
         layout('model_comparison',40,0,24,5),
-        withFilters(layout('paid_attribution',45,0,24,5),'ad_platform','campaign','ad')]},
+        withFilters(layout('paid_attribution',45,0,24,5),'ad_platform','campaign','campaign_id','ad_set','ad')]},
     {key: 'dashboard:performance', label: 'Performance tables', name: 'SourceMedium performance tables',
       description: 'Summary and platform measures by Day, Week or Month (Period), with the selected period total first.',
       tabs: [], cards: [layout('business_revenue', 0, 0, 24, 9), layout('business_efficiency', 9, 0, 24, 9),
@@ -1086,17 +1089,21 @@ const reportInputs = new Map(questions.filter(question => !question.literal && !
   .flatMap(question => [question, ...(question.variants || [])].map(card => ['question:' + card.key, question])));
 export const experimentalTables = new Set(questions.filter(question => question.experimental).map(question => question.table));
 const quoted = text => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
+// Lists each table with the dataset the dictionary documents it in, plus any columns `extra` adds.
+const expectedTables = (tables, extra = () => '') => 'WITH expected AS (SELECT * FROM UNNEST([\n' + tables.map(name =>
+  `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? quoted('EXPERIMENTAL.' + name) : "'DATASET'"} AS dataset_name${extra(name)})`)
+  .join(',\n') + '\n]))';
 function coverageSql(tables) {
-  const expected = tables.map(name => {
+  return expectedTables(tables, name => {
     if (!SOURCES[name]) throw new Error(`${name} has no SOURCES entry.`);
     const [label, connector] = SOURCES[name];
-    return `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? quoted('EXPERIMENTAL.' + name) : "'DATASET'"} AS dataset_name, ` +
-      `${quoted(label)} AS report_data, ${quoted(connector)} AS connector)`;
-  });
-  return 'WITH expected AS (SELECT * FROM UNNEST([\n' + expected.join(',\n') + '\n])),\n-- @include module_coverage\n-- @include coverage_actions';
+    return `, ${quoted(label)} AS report_data, ${quoted(connector)} AS connector`;
+  }) + ',\n-- @include module_coverage\n-- @include coverage_actions';
 }
 const tablesOf = inputs => [...new Set(inputs.flatMap(question => [question.table, ...Object.keys(question.requires || {})]))];
-availability.sql = coverageSql(tablesOf(reportLayouts.flatMap(report => report.cards).map(card => reportInputs.get(card.key)).filter(Boolean)));
+const reportTables = tablesOf(reportLayouts.flatMap(report => report.cards).map(card => reportInputs.get(card.key)).filter(Boolean));
+availability.sql = coverageSql(reportTables);
+questions.find(question => question.key === 'data_health').sql = expectedTables(reportTables) + '\n-- @include source_health';
 for (const report of reportLayouts) {
   if (report.key === "dashboard:live") continue;
   const coverageCards = [];

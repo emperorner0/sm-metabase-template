@@ -1,4 +1,6 @@
-WITH measures AS (
+WITH
+-- @include ads_selected
+measures AS (
   SELECT
     CASE {{grain}} WHEN 'week' THEN DATE_TRUNC(date, WEEK(MONDAY)) WHEN 'month' THEN DATE_TRUNC(date, MONTH) ELSE date END AS period,
     -- @include ad_platform_name
@@ -8,8 +10,11 @@ WITH measures AS (
     SUM(ad_clicks) AS clicks,
     SUM(ad_platform_reported_conversions) AS platform_conversions,
     SUM(ad_platform_reported_revenue) AS platform_revenue
-  FROM `DATASET.rpt_ad_performance_daily`
-  WHERE {{date}} [[AND {{ad_platform}}]] [[AND {{store}}]] [[AND {{campaign}}]] [[AND {{campaign_id}}]] [[AND {{ad_set}}]] [[AND {{ad}}]]
+  -- The Date filter stays a constant predicate on the rows, so BigQuery prunes partitions.
+  FROM (SELECT * FROM `DATASET.rpt_ad_performance_daily`
+    WHERE TRUE [[AND {{ad_platform}}]] [[AND {{store}}]] [[AND {{campaign}}]] [[AND {{campaign_id}}]] [[AND {{ad_set}}]] [[AND {{ad}}]]) selected_calendar
+  CROSS JOIN selected
+  WHERE {{date}} AND selected_calendar.date BETWEEN selected.start_date AND selected.end_date
   GROUP BY period, ad_platform
 ),
 ranked AS (

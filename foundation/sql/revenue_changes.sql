@@ -1,16 +1,25 @@
 WITH
 -- @include summary_comparison
-daily AS (
-  SELECT
-    periods.position,
-    DATE_DIFF(`DATASET.rpt_executive_summary_daily`.date, periods.start_date, DAY) AS day_index,
-    `DATASET.rpt_executive_summary_daily`.date AS date,
-    SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net_revenue
+-- Every day the selected stores published in either period. A published day with no sales in
+-- the selected channel compares as zero; only a day with no published rows is left out.
+published_days AS (
+  SELECT DISTINCT periods.position, periods.start_date, `DATASET.rpt_executive_summary_daily`.date
   FROM summary_comparison periods
   JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
-  WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
-  GROUP BY periods.position, day_index, date
+  WHERE TRUE [[AND {{store}}]]
+),
+daily AS (
+  SELECT
+    days.position,
+    DATE_DIFF(days.date, days.start_date, DAY) AS day_index,
+    days.date,
+    SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net_revenue
+  FROM published_days days
+  LEFT JOIN (
+    SELECT * FROM `DATASET.rpt_executive_summary_daily` WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
+  ) selected_calendar ON selected_calendar.date = days.date
+  GROUP BY days.position, day_index, days.date
 )
 SELECT
   selection.date,
@@ -22,6 +31,7 @@ SELECT
   AS net_revenue_change
 FROM daily selection
 JOIN daily comparison ON comparison.position = 2 AND comparison.day_index = selection.day_index
-WHERE selection.position = 1
+-- A day that did not change is not a change.
+WHERE selection.position = 1 AND selection.net_revenue != comparison.net_revenue
 ORDER BY ABS(selection.net_revenue - comparison.net_revenue) DESC, selection.date
 LIMIT 3

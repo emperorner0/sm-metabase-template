@@ -153,7 +153,7 @@ const groupGeo = (labels, key, shares, orders, revenue, prior) => {
     compare_net_revenue: r.compare_value, net_revenue_difference:r.value_difference, net_revenue_change: r.value_change}));
 };
 const countries = groupGeo([...areas, '(unknown)'], 'country', [.6,.22,.10,.05,.03], geography.orders, geography.net_revenue, previous.net_revenue)
-  .map(row => ({...row, share_of_net_revenue: row.net_revenue / geography.net_revenue}));
+  .map(row => ({...row, map_orders: row.orders || null, share_of_net_revenue: row.net_revenue / geography.net_revenue}));
 const states = groupGeo(['CA','NY','TX','WA'], 'region', weights, countries[0].orders, countries[0].net_revenue, countries[0].compare_net_revenue);
 const locations = [...states.map(row => ({country: 'US', ...row})), ...countries.slice(1).flatMap((r,i) =>
   groupGeo([['ON','BC'],['England','Scotland'],['NSW','VIC'],['(unknown)']][i], 'region', i === 3 ? [1] : [.62,.38],

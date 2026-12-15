@@ -231,7 +231,8 @@ cd sm-metabase-template
 
 4. Review `foundation-plan.json`: `changes` (what it creates or updates),
    `unsupported` (each with a reason and a `kind`: `content` it left out, or a
-   catalog `metric` it cannot express exactly), `retained`, `formatting` and any conflicts. Planning reads
+   catalog `metric` it cannot express exactly), `retained`, `formatting`,
+   `settings` (global Metabase settings it recommends but never changes) and any conflicts. Planning reads
    metadata and runs small BigQuery queries on the metric catalog and on your
    store list (currencies, how many stores, time zones); it changes nothing.
 5. Apply the reviewed plan with the same options:
@@ -243,6 +244,29 @@ cd sm-metabase-template
 Apply rechecks the plan and refuses a stale one. It exits 2 when conflicts
 remain and 1 on failure. Run plan again: an unchanged second plan confirms the
 install.
+
+### Time zone
+
+The questions close periods in the reporting store's time zone (UTC when there
+is no single reporting store): a period still in progress runs through
+yesterday there. Metabase resolves relative Date filters (Today, Last 30 days,
+This month) in its own report time zone, which is the server's until an
+administrator sets one. When the two differ, the plan lists a `report-timezone`
+entry under `settings` with the recommended zone. Set **Admin settings >
+Localization > Report timezone** to it, then plan again. The installer reads
+this setting but does not change it, because it applies to every question in
+the instance.
+
+### Query cost
+
+Many questions work out their date window inside the query: the comparison
+period, the latest published day or a settled cutoff. BigQuery skips date
+partitions only for a literal date, so these questions read every date their
+table holds, whatever range is selected, and cost more as history grows. On the
+demo warehouse, Product explorer reads about 1.2 GB per run and Retention about
+0.5 GB. Metabase query caching
+([Metabase caching](https://www.metabase.com/docs/latest/configuring-metabase/caching))
+serves repeat views without running them again. Keep Today (Live) uncached.
 
 ## Refresh, upgrade and undo
 

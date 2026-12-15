@@ -1,6 +1,7 @@
 -- Products or variants (Group by) of valid order lines in the selection and Compare with,
 -- with the Rank by value of each. Share of total is against every product, whatever a
--- question then keeps. The question supplies WITH before this and selects from shared.
+-- question then keeps, so shares sum to 100%: a product with a negative value has a negative
+-- share, and no total above zero means no shares. The question supplies WITH before this and selects from shared.
 -- @include order_lines_selected
 lines AS (
   SELECT
@@ -67,6 +68,6 @@ shared AS (
   SELECT *, value - compare_value AS value_difference,
     IF(COUNT(*) OVER (PARTITION BY product_title, variant_title) > 1,
       CONCAT(COALESCE(product_title, 'Untitled'), ' · ', product_key), COALESCE(product_title, product_key)) AS product_label,
-    IF(MIN(value) OVER () >= 0, SAFE_DIVIDE(value, SUM(value) OVER ()), NULL) AS share_of_total
+    IF(SUM(value) OVER () > 0, SAFE_DIVIDE(value, SUM(value) OVER ()), NULL) AS share_of_total
   FROM ranked
 )

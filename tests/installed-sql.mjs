@@ -3,7 +3,9 @@ import {questions, presetRows} from '../foundation/questions.mjs';
 import {rows, emptyTypes} from '../scripts/ui-capture/rows.mjs';
 import {fixtureFoundation} from './fixtures.mjs';
 
-const {nodes} = fixtureFoundation();
+// An optional argument names the reporting store's time zone, as the installer reads it; UTC without one.
+const [timeZone] = process.argv.slice(2);
+const {nodes} = fixtureFoundation(timeZone ? {timeZone} : {});
 const snippets = new Map(nodes.filter(node => node.kind === 'snippet').map(node => {
   const {name, content} = node.body();
   return [name, content];

@@ -14,7 +14,7 @@ SELECT source_system AS platform, ad_campaign_name AS campaign, ad_name AS creat
  COUNT(*) OVER () AS placement_count,
  SUM(SUM(ad_spend)) OVER () AS total_spend,
  SUM(SUM(sm_last_touch_conversions)) OVER () AS total_last
-FROM `EXPERIMENTAL.rpt_ad_attribution_performance_daily` WHERE {{date}} [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{campaign}}]] [[AND {{ad}}]]
+FROM `EXPERIMENTAL.rpt_ad_attribution_performance_daily` WHERE {{date}} [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{campaign}}]] [[AND {{campaign_id}}]] [[AND {{ad_set}}]] [[AND {{ad}}]]
 GROUP BY 1,2,3,4,ad_campaign_id,ad_group_id,ad_id
 ORDER BY spend DESC, platform, campaign, creative, ad_campaign_id, ad_group_id, ad_id, credit_scope
 LIMIT 100

@@ -3,14 +3,14 @@
 -- before this; the foundation's questions take it from selected_period: the requested
 -- dates, a period in progress ending on the latest published day. Previous period follows what the
 -- selection is: one day compares with the same weekday a week earlier; a calendar month,
--- quarter or year, complete or to date (ending within the last two days of
--- CURRENT_DATE), with the one before it; any other range, a calendar week included,
+-- quarter or year, complete or to date (ending within the last two days of today in the
+-- reporting time zone), with the one before it; any other range, a calendar week included,
 -- with the same number of days just before it. Last year, the Second comparison's
 -- default, is the same weekday last year for one day (a calendar date last year usually
 -- fell on another weekday, and weekdays sell differently) and the same period last year
--- otherwise. A second comparison on the same dates is left out. The App Starter's rules
--- are similar but end a period to date exactly yesterday and treat calendar weeks as
--- periods.
+-- otherwise, a whole month ending on that month's last day (February 2025 compares with
+-- 1-29 February 2024). A second comparison on the same dates is left out. The App Starter's
+-- rules are similar but treat calendar weeks as periods.
 selection_shape AS (
   SELECT
     start_date,
@@ -20,13 +20,13 @@ selection_shape AS (
       WHEN start_date = end_date THEN 'day'
       WHEN start_date = DATE_TRUNC(start_date, MONTH) AND end_date = LAST_DAY(start_date, MONTH) THEN 'month'
       WHEN start_date = DATE_TRUNC(start_date, MONTH) AND DATE_TRUNC(end_date, MONTH) = start_date
-        AND end_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY) THEN 'month_to_date'
+        AND end_date >= DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN 'month_to_date'
       WHEN start_date = DATE_TRUNC(start_date, QUARTER) AND end_date = LAST_DAY(start_date, QUARTER) THEN 'quarter'
       WHEN start_date = DATE_TRUNC(start_date, QUARTER) AND DATE_TRUNC(end_date, QUARTER) = start_date
-        AND end_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY) THEN 'quarter_to_date'
+        AND end_date >= DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN 'quarter_to_date'
       WHEN start_date = DATE_TRUNC(start_date, YEAR) AND end_date = LAST_DAY(start_date, YEAR) THEN 'year'
       WHEN start_date = DATE_TRUNC(start_date, YEAR) AND DATE_TRUNC(end_date, YEAR) = start_date
-        AND end_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY) THEN 'year_to_date'
+        AND end_date >= DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN 'year_to_date'
       ELSE 'rolling'
     END AS kind
   FROM selected
@@ -72,8 +72,10 @@ comparison_candidates AS (
     END AS start_date,
     CASE mode
       WHEN 'weekday' THEN DATE_SUB(end_date, INTERVAL 364 DAY)
-      WHEN 'last_year' THEN IF(kind = 'day', DATE_SUB(end_date, INTERVAL 364 DAY), DATE_SUB(end_date, INTERVAL 1 YEAR))
-      WHEN 'year' THEN IF(kind = 'day' AND FORMAT_DATE('%m-%d', start_date) = '02-29', NULL, DATE_SUB(end_date, INTERVAL 1 YEAR))
+      WHEN 'last_year' THEN CASE kind WHEN 'day' THEN DATE_SUB(end_date, INTERVAL 364 DAY)
+        WHEN 'month' THEN LAST_DAY(DATE_SUB(start_date, INTERVAL 1 YEAR), MONTH) ELSE DATE_SUB(end_date, INTERVAL 1 YEAR) END
+      WHEN 'year' THEN CASE WHEN kind = 'day' AND FORMAT_DATE('%m-%d', start_date) = '02-29' THEN NULL
+        WHEN kind = 'month' THEN LAST_DAY(DATE_SUB(start_date, INTERVAL 1 YEAR), MONTH) ELSE DATE_SUB(end_date, INTERVAL 1 YEAR) END
       WHEN 'previous' THEN CASE kind
         WHEN 'day' THEN DATE_SUB(end_date, INTERVAL 7 DAY)
         WHEN 'month' THEN LAST_DAY(DATE_SUB(start_date, INTERVAL 1 MONTH), MONTH)
