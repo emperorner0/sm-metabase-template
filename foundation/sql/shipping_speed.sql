@@ -5,10 +5,15 @@
 -- the rest of its row, and a dispatch after the cutoff has not started. Those ages can only grow, so
 -- while any order is still running the week's median is a lower bound that can still rise. An order
 -- with no shipment time that is not open (fulfilled with no time, or with nothing left to ship), or a
--- finish before its start, has no duration and is left out. The App Starter uses the same rule.
+-- finish before its start, has no duration and is left out. The share shipped within 48 hours counts
+-- only orders created at least 48 hours before the cutoff, so each outcome is final: a newer order is
+-- left out whether or not it has shipped, since counting its fast ones alone would overstate the share.
+-- The App Starter uses the same rules.
 SELECT DATE_TRUNC(date, WEEK(MONDAY)) AS created_week,COUNT(*) AS eligible_orders,
  COUNTIF(first_fulfilled_at >= order_created_at) AS observed_ships,
  ROUND(APPROX_QUANTILES(ship_hours,100)[SAFE_OFFSET(50)],1) AS fulfill_hours,
+ SAFE_DIVIDE(COUNTIF(order_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 48 HOUR) AND first_fulfilled_at >= order_created_at AND ship_hours <= 48),
+  COUNTIF(order_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 48 HOUR) AND ship_hours IS NOT NULL)) AS shipped_within_target_share,
  COUNTIF(first_delivered_at >= first_in_transit_at) AS observed_deliveries,
  ROUND(APPROX_QUANTILES(transit_hours,100)[SAFE_OFFSET(50)],1) AS transit_hours
 FROM (
