@@ -6,7 +6,8 @@ a question and install it without learning the engine.
 ## Development
 
 ```sh
-node scripts/check.mjs   # syntax and every test; no dependencies
+node --test tests/sql.test.mjs   # one test file, while editing
+node scripts/check.mjs   # syntax and every test; no dependencies; once, before merge
 ```
 
 The tests run the installer against a fake Metabase that behaves like v0.64.1
@@ -46,6 +47,59 @@ differences. Also upgrade an install of the previous release, the path every
 existing customer takes. The installer refuses
 Metabase versions it has not been verified on (`src/snapshot.mjs`; currently
 v0.64.1 and v0.65.3); widen that check only after this pass.
+
+### Temporary DemoCo credentials
+
+For the disposable installs above, use an existing approved test connection
+when available. Otherwise, with authorization to manage temporary DemoCo
+credentials:
+
+1. Confirm the active GCP account, list service accounts in `sm-democo` with
+   `gcloud iam service-accounts list`, and verify the dedicated live-test
+   identity can run BigQuery jobs and read the three demo datasets. Never use
+   a hosted app or backup identity. If the test identity or grants are missing,
+   get separate approval for the least-privilege IAM change.
+2. Inventory user-managed keys with `gcloud iam service-accounts keys list`.
+   A listed key cannot be downloaded again. Delete a previous test key only
+   when its exact ID is tied to a finished run and no consumer still needs it.
+   Preserve keys of uncertain ownership and report them.
+3. Install exit and signal cleanup before using `gcloud iam service-accounts
+   keys create` for the verified account. Use an explicit project and account,
+   a private temporary directory outside the checkout, and `umask 077`.
+   Track the returned key ID privately. Supply the JSON only to isolated
+   loopback Metabase instances with disposable storage and no credential logs.
+4. On success, failure or interruption, stop the instances, delete only the
+   run's key by ID with `gcloud iam service-accounts keys delete`, remove
+   local secret files and re-list keys to verify cleanup against the inventory.
+   Report unresolved cleanup immediately. Never rotate a serving key for a test.
+
+## Hosted installs
+
+SourceMedium's hosted installs add `--ownership-map FILE` to both steps. The
+map records the ID of each managed object, and the installer reads those IDs
+wherever the objects are, instead of discovering ownership lines. A customer's
+copy of a managed question carries the line too; with a map it is never adopted
+or reported as a duplicate. A missing file is a first install. Plan records
+objects an interrupted apply created (only unambiguous ones the installer's own
+Metabase user made in the managed collection, or snippets with a managed name)
+and saves the map before the plan; apply saves the IDs it installed. A plan is
+stale once the map's revision changes. Without the option, ownership lines are
+discovered as before.
+
+## Before merging
+
+Merging to main publishes the template. Urchin follows main for hosted
+Dashboards, including the public DemoCo demo. Internal workspaces are canaries,
+customers follow after the soak, and plans that remove content are held.
+
+Every hosted operation runs Urchin's provisioner template contract on the
+commit it fetches, and no CI runs it, so a head that fails it fails every hosted
+refresh and setup with `TEMPLATE_CONTRACT_FAILED`. Before merging, run it
+against the head from Urchin's `infra/managed-metabase/provisioner`:
+
+```sh
+SM_METABASE_TEMPLATE_DIR=<template checkout> node --test template-contract.test.mjs catalog-recovery.test.mjs provision.test.mjs template-fetch.test.mjs
+```
 
 ## Screenshots and data
 

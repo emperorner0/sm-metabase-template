@@ -11,12 +11,22 @@ https://sourcemedium.com/docs/onboarding/analytics-tools/connect-metabase
 ## Commands
 
 ```bash
-node scripts/check.mjs                       # tests and syntax; run after any edit here
 node bin/sourcemedium-metabase.mjs ... --plan foundation-plan.json
 node bin/sourcemedium-metabase.mjs ... --apply foundation-plan.json
 ```
 
-No dependencies to install. Node.js 22 or later.
+No dependencies to install. Node.js 22 or later. Installing into a Metabase is
+plan, review, then apply (below). In SourceMedium's own repository, merging main
+ships to hosted Dashboards ([CONTRIBUTING.md](CONTRIBUTING.md#before-merging)).
+
+## Checks
+
+While editing, run the test that covers the change: `node --test tests/sql.test.mjs`
+for `foundation/` SQL and metric mappings, or the matching `tests/<area>.test.mjs`
+for `src/`. Where uv is installed, a SQL change can also run
+`uv run --script tests/test_installed_sql.py` (installed questions on synthetic
+rows). Before the change is merged, run `node scripts/check.mjs` once: the syntax
+of every module and every test.
 
 ## Repo map
 
@@ -28,8 +38,11 @@ No dependencies to install. Node.js 22 or later.
 - `src/`: the engine (catalog mapping, ownership, plan, apply). Change it only to
   fix the installer, never to add content.
 - `contracts/dashboard-metrics-v1/definitions.json`: SourceMedium's published
-  metric definitions, vendored byte for byte. Never edit it.
+  metric definitions, vendored byte for byte.
 - `docs/customize.md`: how content changes are made and checked.
+
+Never edit SourceMedium's copied files: `contracts/*`, `scripts/agent_env.py`
+and `.agent-tools.json`. SourceMedium replaces them whole.
 
 ## Rules
 
@@ -58,33 +71,12 @@ this repository and source control, with restrictive permissions. Never put thei
 contents in chat, command arguments, URLs, logs, screenshots or commits. Do not
 dump database details, session properties or authentication responses. The
 installer uses the existing Metabase BigQuery connection and needs only a
-Metabase API key. For customer installs, editors and admins manage keys in
-**Dashboards**. Leave customer credentials and IAM changes to the user.
+Metabase API key. For customer installs, editors and admins manage the
+warehouse key in SourceMedium's **Dashboards**. Leave customer credentials and IAM changes to the user.
 
-### Maintainer release checks on DemoCo
-
-For the [disposable installs](CONTRIBUTING.md#live-metabase-check), use an
-existing approved test connection when available. Otherwise, with authorization
-to manage temporary DemoCo credentials:
-
-1. Confirm the active GCP account, list service accounts in `sm-democo` with
-   `gcloud iam service-accounts list`, and verify the dedicated live-test
-   identity can run BigQuery jobs and read the three demo datasets. Never use
-   a hosted app or backup identity. If the test identity or grants are missing,
-   get separate approval for the least-privilege IAM change.
-2. Inventory user-managed keys with `gcloud iam service-accounts keys list`.
-   A listed key cannot be downloaded again. Delete a previous test key only
-   when its exact ID is tied to a finished run and no consumer still needs it.
-   Preserve keys of uncertain ownership and report them.
-3. Install exit and signal cleanup before using `gcloud iam service-accounts
-   keys create` for the verified account. Use an explicit project and account,
-   a private temporary directory outside the checkout, and `umask 077`.
-   Track the returned key ID privately. Supply the JSON only to isolated
-   loopback Metabase instances with disposable storage and no credential logs.
-4. On success, failure or interruption, stop the instances, delete only the
-   run's key by ID with `gcloud iam service-accounts keys delete`, remove
-   local secret files and re-list keys to verify cleanup against the inventory.
-   Report unresolved cleanup immediately. Never rotate a serving key for a test.
+SourceMedium maintainers: release checks, the pre-merge check and temporary
+DemoCo credentials are in [CONTRIBUTING.md](CONTRIBUTING.md). Never use a hosted
+app or backup identity for a test, and never rotate a serving key for one.
 
 ## Start from scratch
 
@@ -132,43 +124,26 @@ node bin/sourcemedium-metabase.mjs \
   --plan foundation-plan.json
 ```
 
-Optional: `--store STORE_ID` (required when the stores report in more than one
-currency: without it the dashboards total every store, and the plan refuses),
-`--as-of-month YYYY-MM-01` (a completed month it pins; without it the cohorts
-run through the latest completed month in the reporting store's time zone, UTC
-without one, and move on by themselves). Keep every option identical when
-replacing `--plan` with `--apply foundation-plan.json`. The destination is the
-**parent** of the managed SourceMedium foundation collection; the installer
-refuses the managed collection itself. HTTPS for a remote instance, HTTP only on
-loopback.
-
-SourceMedium's hosted installs add `--ownership-map FILE` to both steps. The
-map records the ID of each managed object, and the installer reads those IDs
-wherever the objects are, instead of discovering ownership lines. A customer's
-copy of a managed question carries the line too; with a map it is never adopted
-or reported as a duplicate. A missing file is a first install. Plan records
-objects an interrupted apply created (only unambiguous ones the installer's own
-Metabase user made in the managed collection, or snippets with a managed name)
-and saves the map before the plan; apply saves the IDs it installed. A plan is
-stale once the map's revision changes. Without the option, ownership lines are
-discovered as before.
+Optional: `--store STORE_ID` (rule 4) and `--as-of-month YYYY-MM-01`; see
+[README.md, Install by hand](README.md#install-by-hand), step 3. Keep every
+option identical when replacing `--plan` with `--apply foundation-plan.json`.
+The destination is the **parent** of the managed SourceMedium foundation
+collection; the installer refuses the managed collection itself. HTTPS for a
+remote instance, HTTP only on loopback. `--ownership-map` is for SourceMedium's
+hosted installs only ([CONTRIBUTING.md](CONTRIBUTING.md#hosted-installs)).
 
 Review `changes`, `unsupported`, `retained`, `formatting` and conflicts. Apply
 only the approved plan; a stale plan must be regenerated. Numbers are formatted
 from the units the warehouse publishes (`value_format`); a `formatting.note`
-means none are published yet. When every selectable store has the same recognized
-`store_currency_code`, foundation questions and catalog metrics use its symbol
-and minor units. The plan records that code in `formatting.reportingCurrency`.
-A null code leaves money unlabeled. Model columns can contain original amounts
-in other currencies and keep two decimals. Do not
-hand-format managed questions: an edit becomes a conflict on refresh. Exit 2
-means conflicts remain; exit 1 means failure. A partial apply can leave pending
-objects: re-plan before retrying and report the actual state.
+means none are published yet. Currency labels follow README.md, Install by hand,
+step 3. Do not hand-format managed questions: an edit becomes a conflict on
+refresh. Exit 2 means conflicts remain; exit 1 means failure. A partial apply
+can leave pending objects: re-plan before retrying and report the actual state.
 
 ## Change the foundation
 
-Follow [docs/customize.md](docs/customize.md). Edit `foundation/`, run
-`node scripts/check.mjs`, plan, review and apply. A maintainer with BigQuery
+Follow [docs/customize.md](docs/customize.md). Edit `foundation/`, run the
+checks (above), plan, review and apply. A maintainer with BigQuery
 access can also compile every question with `node scripts/verify-sql.mjs`
 (see CONTRIBUTING.md); it is not needed for a customer install.
 
