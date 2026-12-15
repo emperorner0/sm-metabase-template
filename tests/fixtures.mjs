@@ -203,8 +203,10 @@ const commerceFields = {
     "ticket_id": "type/Text",
     "ticket_priority": "type/Text",
     "ticket_closed_at": "type/DateTime",
+    "ticket_last_message_at": "type/DateTime",
     "ticket_status": "type/Text",
     "ticket_subject": "type/Text",
+    "ticket_updated_at": "type/DateTime",
     "ticket_url": "type/Text"
   },
   "obt_customer_support_ticket_messages": {

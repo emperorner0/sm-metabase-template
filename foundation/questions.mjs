@@ -682,8 +682,9 @@ export const questions = [
     description: "Tickets created in the selected period that the help desk marks closed without a close time. Tickets closed and resolution time do not count them.",
     display: "scalar", settings: neutralScalar("undated_closed")},
   {key: "first_reply", name: "Time to first recorded agent response", table: "obt_customer_support_tickets", date: "ticket_created_at_local_datetime",
-    requires: {"obt_customer_support_tickets": ["sm_store_id", "sm_ticket_key", "source_system", "ticket_created_at", "is_ticket_from_agent", "ticket_created_at_local_datetime", "ticket_communication_channel", "is_ticket_spam"], "obt_customer_support_ticket_messages": AGENT_REPLY_FIELDS},
-    description: "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
+    dateAlias: 'selected_calendar.date', dateField: {table: SUMMARY, column: 'date'},
+    requires: {"obt_customer_support_tickets": ["sm_store_id", "sm_ticket_key", "source_system", "ticket_created_at", "is_ticket_from_agent", "ticket_created_at_local_datetime", "ticket_communication_channel", "is_ticket_spam", "ticket_status", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at"], "obt_customer_support_ticket_messages": AGENT_REPLY_FIELDS},
+    description: "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Medians include tickets still waiting at the latest data, so a desk stays blank until its median is settled; a ticket closed without a response is left out. Counts show response coverage by desk.",
     settings: showing(["source_system", "channel", "first_reply_hours", "replied_count", "opened_count"]),
     columns: headings({"source_system": "Help desk", "channel": "Channel", "opened_count": "Tickets opened", "replied_count": "Recorded responses", "first_reply_hours": "Estimated median first reply (hours)"})},
   {...journey, key: 'journey_health', name: 'Online cohort coverage',
@@ -851,7 +852,7 @@ export const outputFormats = {
   multiple_channels:'count', same_day:'count', after_week:'count', measured:'count', survey_orders:'count', discount_orders:'count',
   first_credit: 'number',
   first_reply_hours: 'number',
-  fulfill_hours: 'number', fulfill_lower: 'number', transit_lower: 'number',
+  fulfill_hours: 'number', fulfill_lower: 'number', transit_lower: 'number', reply_hours: 'number',
   last_credit: 'number',
   month_1: 'number',
   month_12: 'number',
@@ -899,7 +900,7 @@ export const outputFormats = {
 };
 /** Outputs that are labels, dates or identifiers rather than measures. */
 export const outputDimensions = [
-  'selection_last_index', 'comparison_last_index', 'fulfill_open', 'transit_open', 'cutoff',
+  'selection_last_index', 'comparison_last_index', 'fulfill_open', 'transit_open', 'cutoff', 'waiting',
   'sm_order_key','opener','closer','journey_status','primary_channel','survey','discount','primary_label','discovery',
   'platform','campaign','creative','credit_scope','selected_display', 'prior_display', 'change_display', 'sm_channel', 'available', 'chosen', 'acquisition_channel', 'coverage', 'stock_sku','review','previous_month','period_presence','ranked_measure','can_compare','platform_key','comparable','running_sums','updates_through','synced_at','kept_channel','is_open_failure','is_upcoming','variant_label','is_agent_handled','sku','table_name','dataset_name','connector','reporting_today','is_valid','order_period','order_key','selected_dates','prior_dates','before_sales','oldest_stock_day','stock_timing','latest_stock_day','stock_status','sales_status','is_open','snapshot_date','observed_utc','paid_day','variant','subscriber_cohort_month',"signup_month","reason","product","cadence","currency","billing_type","billing_state","charge","due","failure","retry","seq","renewed","variant_key","next_due","team","first_reply","created_week","channel_rank","signup_day",'report_data', 'status_detail', 'connect_action', 'connector_url', 'shopify_admin_url', 'help_desk_url', 'subject', 'priority', 'assignee', 'age_band', 'fulfillment_status', 'location', 'snapshot_utc', 'created_utc', 'availability', 'order_day', 'is_order_sm_valid', 'measure_period', 'display_value', 'date', 'month', 'day', 'period', 'period_start', 'first_date', 'last_date', 'item', 'measure', 'label',
   'kind', 'mode', 'purchase_type', 'ad_platform', 'line', 'campaign_name', 'product_title', 'product_label', 'variant_title', 'product_key', 'product_id', 'variant_id', 'skus', 'cohort',
