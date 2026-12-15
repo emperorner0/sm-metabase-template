@@ -1,6 +1,5 @@
 WITH
--- @include summary_selected
--- @include periods
+-- @include summary_comparison
 totals AS (
   SELECT
     periods.position AS period_position,
@@ -8,10 +7,10 @@ totals AS (
     SUM(IF(@valid_sales_channel, order_discounts, 0)) AS discounts,
     SUM(IF(@valid_sales_channel, order_refunds, 0)) AS refunds,
     SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net
-  FROM period_ranges periods
+  FROM summary_comparison periods
   JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
-  WHERE periods.position IN (1, 2) [[AND {{channel}}]] [[AND {{store}}]]
+  WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
   GROUP BY periods.position
 ),
 items AS (

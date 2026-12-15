@@ -108,6 +108,16 @@ class InstalledSql(unittest.TestCase):
         self.db.execute("DELETE FROM tenant_sm_transformed_v2.rpt_executive_summary_daily WHERE date=DATE '2020-10-10'")
         self.assertIsNone(query(self.db,"contributions")[0]["net_revenue_difference"])
 
+    def test_kpi_baselines_keep_their_own_ratios_and_do_not_invent_empty_selections(self):
+        row, = query(self.db, "kpis")
+        for prefix in ("", "compare_", "compare2_"):
+            self.assertEqual(row[prefix+"net_revenue_per_summary_order"],
+                             row[prefix+"net_revenue"] / row[prefix+"summary_orders"])
+        off, = query(self.db, "kpis", compare="'off'")
+        self.assertIsNone(off["compare_net_revenue"])
+        self.assertIsNone(off["compare2_net_revenue"])
+        self.assertEqual(query(self.db, "kpis", channel="sm_channel='missing'"), [])
+
     def test_store_coverage_is_independent_for_each_baseline(self):
         fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
         self.db.execute(f"""INSERT INTO {fact} (sm_store_id,date,sm_channel,order_net_revenue,order_count,ad_spend)
@@ -118,6 +128,20 @@ class InstalledSql(unittest.TestCase):
         for key in ("net_revenue_difference", "net_revenue_change", "volume_effect", "value_effect",
                     "summary_orders_change", "ad_spend_change", "mer_change"):
             self.assertIsNone(previous[key], key)
+        kpi, = query(self.db, "kpis")
+        self.assertEqual(kpi["net_revenue"], 220)
+        self.assertEqual(query(self.db, "revenue_changes"), [])
+        for key, field in (("deductions", "compare_amount"), ("purchase_mix", "compare_net_revenue")):
+            records = query(self.db, key)
+            self.assertTrue(records)
+            self.assertTrue(all(r[field] is None for r in records), key)
+        for mode in ("daily", "cumulative"):
+            trend = query(self.db, "trend", trend_values=f"'{mode}'")
+            self.assertEqual(len(trend), 2)
+            self.assertTrue(all(r["compare_net_revenue"] is None for r in trend))
+        for field in ("net_revenue", "summary_orders", "ad_spend", "mer", "sessions", "net_revenue_per_summary_order"):
+            self.assertIsNone(kpi["compare_" + field], field)
+        self.assertEqual(kpi["compare2_net_revenue"], year["period_net_revenue"])
         self.assertEqual(year["net_revenue_difference"], -70)
         self.assertEqual(year["volume_effect"] + year["value_effect"], -70)
         self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
@@ -131,6 +155,7 @@ class InstalledSql(unittest.TestCase):
             (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
             VALUES ('two','2020-10-12','online_dtc',50,2,10), (NULL,'2020-10-13','online_dtc',30,1,5)""")
         selected, previous, _ = query(self.db, "comparison")
+        self.assertIsNone(query(self.db, "kpis")[0]["compare_summary_orders"])
         self.assertEqual(selected["period_net_revenue"], 200)
         self.assertIsNone(previous["net_revenue_difference"])
         self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
@@ -266,6 +291,10 @@ class InstalledSql(unittest.TestCase):
                  ('2020-10-15','online_dtc',30,4,0,2)
         """)
         dates = "selected_calendar.date BETWEEN DATE '2020-10-11' AND DATE '2020-10-16'"
+        # Unknown store IDs cannot establish a match even when both periods contain data.
+        unidentified = query(self.db, "trend", date=dates, trend_values="'daily'")
+        self.assertEqual([r["compare_net_revenue"] for r in unidentified], [None, None, None])
+        self.db.execute(f"UPDATE {table} SET sm_store_id='one'")
         daily = query(self.db, "trend", date=dates, trend_values="'daily'")
         self.assertEqual([(r["date"].day, r["net_revenue"], r["mer"]) for r in daily],
                          [(12, None, None), (14, 90, 2), (15, 30, None)])
@@ -741,7 +770,14 @@ class InstalledSql(unittest.TestCase):
             ('mixed','shopify',14), ('mixed','amazon',30), ('amazon only','amazon',9))
           t(sm_product_variant_key, source_system, order_line_quantity)
         """)
+        self.db.execute("""UPDATE tenant_sm_transformed_v2.obt_inventory_positions
+            SET inventory_snapshot_at = CASE WHEN sm_product_variant_key='mixed' THEN now() - INTERVAL 35 DAY
+                WHEN sm_product_variant_key='untitled' THEN NULL ELSE now() END""")
         cover = {r["variant_key"]: r for r in query(self.db, "stock_cover")}
+        self.assertEqual(cover["mixed"]["stock_timing"], "Before sales window")
+        self.assertEqual(cover["untitled"]["stock_timing"], "Date unknown")
+        stock, = query(self.db, "inventory_totals")
+        self.assertEqual((stock["older_positions"], stock["undated_positions"]), (1, 1))
         fields = ["variant", "sold_units", "other_source_units", "cover_days", "sales_status"]
         self.assertEqual([cover["mixed"][f] for f in fields], ["Natural", 14, 30, 56.0, "Sales observed"])
         self.assertEqual([cover["amazon only"][f] for f in fields], ["SKU-2", 0, 9, None, "Sold only through other sources"])
@@ -920,6 +956,9 @@ class InstalledSql(unittest.TestCase):
           FROM (VALUES ('replied',true,true), ('reversed',true,true), ('no created',true,true), ('auto',true,false), ('auto',false,true))
           t(key, agent, public)
         """)
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.obt_customer_support_ticket_messages VALUES
+          ('one','auto',true,true,'2020-10-13 00:58:00'), ('one','auto',true,true,'2020-10-13 01:00:01'),
+          ('one','replied',true,true,'2020-10-13 01:00:00')""")
         closed_day = "CAST(ticket_closed_at_local_datetime AS DATE) = DATE '2020-10-13'"
         [team] = query(self.db, "service_quality", date=closed_day)
         # Only the publicly answered ticket with ordered times sets the median; auto-closes do not.
@@ -1186,6 +1225,16 @@ class InstalledSql(unittest.TestCase):
         result = query(self.db, "paid_attribution")
         self.assertEqual([r["creative"] for r in result], ["One · c/g1/a", "One · c/g2/a", "Two"])
         self.assertEqual([r["spend"] for r in result], [20, 20, 20])
+
+        self.assertEqual(result[0]["placement_count"], 3)
+        self.db.execute("""INSERT INTO tenant_sm_experimental.rpt_ad_attribution_performance_daily
+          SELECT 'Meta', 'Campaign', 'Tail', 'online_dtc', 'prospecting', 'ad_level', 'c', 'tail', i, 1,
+                 0, 0, 0, 0, DATE '2020-10-12' FROM range(100) t(i)""")
+        top = query(self.db, "paid_attribution")
+        self.assertEqual(len(top), 100)
+        self.assertEqual(top[0]["placement_count"], 103)
+        self.assertAlmostEqual(top[0]["listed_spend_share"], 157/160)
+        self.assertEqual(top[0]["listed_last_share"], 1)
 
     def test_attribution_model_totals_survive_the_table_limit(self):
         self.db.execute("""

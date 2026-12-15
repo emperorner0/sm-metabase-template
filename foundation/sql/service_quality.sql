@@ -9,8 +9,9 @@ WITH closed AS (
   FROM `DATASET.obt_customer_support_ticket_messages` m
   JOIN closed c ON c.sm_store_id = m.sm_store_id AND c.sm_ticket_key = m.sm_ticket_key
   WHERE m.is_message_from_agent AND m.is_message_public
+    AND m.message_sent_at BETWEEN c.ticket_created_at AND c.ticket_closed_at
 ), tickets AS (
-  SELECT closed.*, agent_replied.sm_ticket_key IS NOT NULL AND ticket_closed_at >= ticket_created_at AS is_agent_handled
+  SELECT closed.*, agent_replied.sm_ticket_key IS NOT NULL AS is_agent_handled
   FROM closed LEFT JOIN agent_replied USING (sm_store_id, sm_ticket_key)
 )
 SELECT source_system,

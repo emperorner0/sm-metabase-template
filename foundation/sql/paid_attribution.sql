@@ -9,7 +9,11 @@ SELECT source_system AS platform, ad_campaign_name AS campaign, ad_name AS creat
       ELSE 'Unknown level' END AS credit_scope, ad_campaign_id, ad_group_id, ad_id,
  SUM(ad_spend) AS spend, SUM(ad_platform_reported_conversions) AS platform_conversions,
  SUM(sm_first_touch_conversions) AS first_credit, SUM(sm_linear_conversions) AS linear_credit,
- SUM(sm_last_touch_conversions) AS last_credit
+ SUM(sm_last_touch_conversions) AS last_credit,
+ -- Window totals include all matching placement groups before the top-100 cutoff.
+ COUNT(*) OVER () AS placement_count,
+ SUM(SUM(ad_spend)) OVER () AS total_spend,
+ SUM(SUM(sm_last_touch_conversions)) OVER () AS total_last
 FROM `EXPERIMENTAL.rpt_ad_attribution_performance_daily` WHERE {{date}} [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{campaign}}]] [[AND {{ad}}]]
 GROUP BY 1,2,3,4,ad_campaign_id,ad_group_id,ad_id
 ORDER BY spend DESC, platform, campaign, creative, ad_campaign_id, ad_group_id, ad_id, credit_scope
@@ -19,6 +23,8 @@ SELECT platform, campaign,
  IF(COUNT(*) OVER (PARTITION BY platform,campaign,creative,credit_scope)>1,
     CONCAT(COALESCE(creative,'Unnamed'), ' · ', COALESCE(ad_campaign_id,'–'), '/',
            COALESCE(ad_group_id,'–'), '/', COALESCE(ad_id,'–')), creative) AS creative,
- credit_scope, spend, platform_conversions, first_credit, linear_credit, last_credit
+ credit_scope, spend, platform_conversions, first_credit, linear_credit, last_credit,
+ placement_count, SAFE_DIVIDE(SUM(spend) OVER (), total_spend) AS listed_spend_share,
+ SAFE_DIVIDE(SUM(last_credit) OVER (), total_last) AS listed_last_share
 FROM placements
 ORDER BY spend DESC, platform, campaign, placements.creative, ad_campaign_id, ad_group_id, ad_id, credit_scope

@@ -304,6 +304,19 @@ test('the CLI saves the map apply records, and plans unchanged from it beside a 
     await assert.rejects(cli(m, folder, apply), /stale or modified/);
     await cli(m, folder, apply, env);
     assert.equal(link().visualization_settings.text, `**[Open SourceMedium Admin ↗](${adminUrl})**`);
+    const demo = {...env, SM_METABASE_PUBLIC_DEMO: '1'};
+    await cli(m, folder, review, demo);
+    await assert.rejects(cli(m, folder, apply, env), /stale or modified/);
+    await cli(m, folder, apply, demo);
+    const dashboard = m.dashboards.get(map.objects['dashboard:foundation'].id);
+    for (const [name, hasOrders] of [['Overview', true], ['Business review', true], ['Inventory', false]]) {
+      const tab = dashboard.tabs.find(t => t.name === name);
+      const cards = dashboard.dashcards.filter(c => c.dashboard_tab_id === tab.id);
+      const header = cards.find(c => c.card_id === null);
+      assert.equal(header.visualization_settings.text.includes('DemoCo scales summary order counts'), hasOrders, name);
+      assert.equal(header.size_y, hasOrders ? 2 : 1);
+      assert.equal(Math.min(...cards.filter(c => c.card_id !== null).map(c => c.row)), header.size_y);
+    }
     await assert.rejects(cli(m, folder, ['--ownership-map', join(folder, 'token'), '--plan', planFile]), /separate file/);
     await assert.rejects(cli(m, folder, ['--ownership-map', planFile, '--plan', planFile]), /separate file/);
   } finally { await rm(folder, {recursive: true}); }

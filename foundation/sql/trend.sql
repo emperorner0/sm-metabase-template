@@ -1,6 +1,5 @@
 WITH
--- @include summary_selected
--- @include periods
+-- @include summary_comparison
 -- Sum daily components once for the published metrics. If a warehouse publishes
 -- a nonadditive definition, the installer selects exact period aggregation here.
 trend_mode AS (
@@ -8,8 +7,7 @@ trend_mode AS (
 ),
 days AS (
   SELECT position, start_date AS period_start, day
-  FROM period_ranges, UNNEST(GENERATE_DATE_ARRAY(range_start, range_end)) day
-  WHERE position IN (1, 2)
+  FROM summary_comparison, UNNEST(GENERATE_DATE_ARRAY(range_start, range_end)) day
 ),
 daily AS (
   SELECT

@@ -212,7 +212,9 @@ test('comparison numbers use their own value for the empty state and preserve sh
   }
   const revenue = m.cards.get(installed.ids['question:kpis']);
   assert.match(revenue.dataset_query.native.query, /SAFE_DIVIDE\(\{\{snippet: SM /);
-  assert.match(revenue.dataset_query.native.query, /comparison\.net_revenue_per_summary_order AS compare_net_revenue_per_summary_order/);
+  for (const prefix of ['compare_', 'compare2_']) {
+    assert.ok(revenue.dataset_query.native.query.includes(`AS ${prefix}net_revenue_per_summary_order`));
+  }
   const trend = m.cards.get(installed.ids['question:trend_order_value']);
   assert.ok(!trend.dataset_query.native.query.includes('number_card'), 'line charts must keep null gaps and comparison-only dates');
   const stable = await plan(m.api, definition);
