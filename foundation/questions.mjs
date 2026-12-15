@@ -1088,22 +1088,21 @@ const reportInputs = new Map(questions.filter(question => !question.literal && !
   .flatMap(question => [question, ...(question.variants || [])].map(card => ['question:' + card.key, question])));
 export const experimentalTables = new Set(questions.filter(question => question.experimental).map(question => question.table));
 const quoted = text => "'" + text.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "'";
+// Lists each table with the dataset the dictionary documents it in, plus any columns `extra` adds.
+const expectedTables = (tables, extra = () => '') => 'WITH expected AS (SELECT * FROM UNNEST([\n' + tables.map(name =>
+  `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? quoted('EXPERIMENTAL.' + name) : "'DATASET'"} AS dataset_name${extra(name)})`)
+  .join(',\n') + '\n]))';
 function coverageSql(tables) {
-  const expected = tables.map(name => {
+  return expectedTables(tables, name => {
     if (!SOURCES[name]) throw new Error(`${name} has no SOURCES entry.`);
     const [label, connector] = SOURCES[name];
-    return `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? quoted('EXPERIMENTAL.' + name) : "'DATASET'"} AS dataset_name, ` +
-      `${quoted(label)} AS report_data, ${quoted(connector)} AS connector)`;
-  });
-  return 'WITH expected AS (SELECT * FROM UNNEST([\n' + expected.join(',\n') + '\n])),\n-- @include module_coverage\n-- @include coverage_actions';
+    return `, ${quoted(label)} AS report_data, ${quoted(connector)} AS connector`;
+  }) + ',\n-- @include module_coverage\n-- @include coverage_actions';
 }
 const tablesOf = inputs => [...new Set(inputs.flatMap(question => [question.table, ...Object.keys(question.requires || {})]))];
 const reportTables = tablesOf(reportLayouts.flatMap(report => report.cards).map(card => reportInputs.get(card.key)).filter(Boolean));
 availability.sql = coverageSql(reportTables);
-// Data health dates the same tables, each from the dataset the dictionary documents it in.
-questions.find(question => question.key === 'data_health').sql = 'WITH expected AS (SELECT * FROM UNNEST([\n' +
-  reportTables.map(name => `  STRUCT(${quoted(name)} AS table_name, ${experimentalTables.has(name) ? quoted('EXPERIMENTAL.' + name) : "'DATASET'"} AS dataset_name)`).join(',\n') +
-  '\n]))\n-- @include source_health';
+questions.find(question => question.key === 'data_health').sql = expectedTables(reportTables) + '\n-- @include source_health';
 for (const report of reportLayouts) {
   if (report.key === "dashboard:live") continue;
   const coverageCards = [];
