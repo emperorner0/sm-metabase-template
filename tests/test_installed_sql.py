@@ -3,6 +3,7 @@
 # dependencies = ["duckdb==1.4.3", "sqlglot==28.10.1"]
 # ///
 """Execute installer-generated GoogleSQL over a small, offline warehouse."""
+import functools
 import json
 import re
 import subprocess
@@ -15,17 +16,23 @@ from sqlglot.optimizer.qualify import qualify
 
 ROOT = Path(__file__).resolve().parents[1]
 cards = json.loads(subprocess.check_output(["node", "tests/installed-sql.mjs"], cwd=ROOT))
+
+
+@functools.cache
+def zoned_cards(zone):
+    """The cards an install whose reporting store keeps `zone` writes."""
+    return json.loads(subprocess.check_output(["node", "tests/installed-sql.mjs", zone], cwd=ROOT))
 params = {"date": "date BETWEEN DATE '2020-10-12' AND DATE '2020-10-13'",
           "cohort_age": "'1'", "grain": "'day'", "compare": "'previous'", "compare2": "'last_year'"}
 
 
-def statement(key, *, projection_only=False, **filters):
+def statement(key, *, projection_only=False, zone=None, **filters):
     variables = params | filters
     def optional(block):
         names = re.findall(r"\{\{(\w+)\}\}", block[1])
         return block[1] if all(name in variables for name in names) else ""
 
-    sql = re.sub(r"\[\[(.*?)\]\]", optional, cards[key]["query"], flags=re.S)
+    sql = re.sub(r"\[\[(.*?)\]\]", optional, (zoned_cards(zone) if zone else cards)[key]["query"], flags=re.S)
     def variable(tag):
         return variables.get(tag[1], "NULL") if projection_only else variables[tag[1]]
 
@@ -33,7 +40,7 @@ def statement(key, *, projection_only=False, **filters):
     return parse_one(sql, read="bigquery")
 
 
-def query(db, key, *, clock=None, **filters):
+def query(db, key, *, clock=None, zone=None, **filters):
     # DuckDB starts weeks on Monday and uses printf for percent-style formats. Its ARRAY_AGG takes
     # no IGNORE NULLS or LIMIT, so the newest value with one leads a filtered, ordered list instead.
     def duckdb_syntax(node):
@@ -57,7 +64,7 @@ def query(db, key, *, clock=None, **filters):
             return exp.cast(shifted, "DATE")
         return node
 
-    tree = statement(key, **filters)
+    tree = statement(key, zone=zone, **filters)
     if clock:
         # The clock is a UTC instant; CURRENT_DATE() is its UTC day, and CURRENT_DATE(zone) its day in
         # that zone, as in BigQuery.
@@ -158,6 +165,18 @@ class InstalledSql(unittest.TestCase):
         self.assertIsNone(query(self.db, "comparison")[1]["net_revenue_difference"])
         self.assertIsNone(query(self.db, "contributions")[0]["net_revenue_difference"])
 
+
+    def test_revenue_changes_compare_every_published_day_and_skip_unchanged_ones(self):
+        # Oct 11 is published, with sales only outside the selected channel: Oct 13 compares with zero.
+        fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
+        self.db.execute(f"""INSERT INTO {fact} (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
+                            VALUES ('one', '2020-10-11', 'wholesale', 25, 1, 0)""")
+        changes = lambda: [(r["date"].day, r["comparison_date"].day, r["net_revenue_difference"])
+                           for r in query(self.db, "revenue_changes", channel="sm_channel = 'online_dtc'")]
+        self.assertEqual(changes(), [(13, 11, 30), (12, 10, 10)])
+        self.db.execute(f"UPDATE {fact} SET order_net_revenue = 80 WHERE date = '2020-10-12'")
+        self.assertEqual(changes(), [(13, 11, 30)], "a day that did not change is not a change")
+
     def test_unknown_store_cannot_offset_a_missing_store(self):
         # One unidentified row must not make a store absent from the baseline look matched.
         self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily
@@ -202,6 +221,21 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([(r["period"], r["net_revenue"]) for r in week],
                          [("Selected period total", 120), ("Week of 2020-10-12 (partial)", 120)])
 
+
+    def test_business_counts_whole_days_and_the_repeat_share_of_new_and_repeat_revenue(self):
+        fact = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
+        # New and repeat revenue net a refund on the order's day, net revenue on the refund's: the share is
+        # of their own sum, 20 of 90 + 20, not of net revenue's 120.
+        self.db.execute(f"""UPDATE {fact} SET new_customer_order_net_revenue = 60, repeat_customer_order_net_revenue = 20
+                            WHERE date = DATE '2020-10-12'""")
+        self.assertAlmostEqual(query(self.db, "business")[0]["repeat_share_of_revenue"], 20 / 110)
+        # A period in progress counts whole days: today's partial row stays out of every period.
+        self.db.execute(f"""INSERT INTO {fact} (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
+                            VALUES ('one', '2020-10-14', 'online_dtc', 40, 1, 0)""")
+        rows = query(self.db, "business", clock="2020-10-14T12:00:00Z", date="date >= DATE '2020-10-11'")
+        self.assertEqual([(r["period"], r["net_revenue"]) for r in rows],
+                         [("Selected period total", 120), ("2020-10-13", 30), ("2020-10-12", 90)])
+
     def test_platform_period_total_first(self):
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.rpt_ad_performance_daily AS
@@ -212,6 +246,37 @@ class InstalledSql(unittest.TestCase):
         rows = query(self.db, "platform_periods")
         self.assertEqual([(r["period"], r["ad_spend"]) for r in rows],
                          [("Selected period total", 40), ("2020-10-13", 10), ("2020-10-12", 30)])
+
+
+    def test_platform_periods_follow_the_campaign_filters_and_count_whole_days(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_ad_performance_daily AS
+          SELECT 'one' AS sm_store_id, day::date AS date, 'meta' AS source_system, campaign AS ad_campaign_name,
+            campaign AS ad_campaign_id, 'set' AS ad_group_id, 'ad' AS ad_id, spend AS ad_spend, 100 AS ad_impressions,
+            10 AS ad_clicks, 1 AS ad_platform_reported_conversions, spend * 2 AS ad_platform_reported_revenue
+          FROM (VALUES ('2020-10-12', 'kept', 10), ('2020-10-12', 'other', 5), ('2020-10-13', 'kept', 20),
+                       ('2020-10-14', 'kept', 40)) t(day, campaign, spend)
+        """)
+        rows = query(self.db, "platform_periods", clock="2020-10-14T12:00:00Z", date="date >= DATE '2020-10-11'",
+                     campaign="ad_campaign_name = 'kept'")
+        self.assertEqual([(r["period"], r["ad_spend"]) for r in rows],
+                         [("Selected period total", 30), ("2020-10-13", 20), ("2020-10-12", 10)])
+        for name, value in (("campaign_id", "ad_campaign_id = 'kept'"), ("ad_set", "ad_group_id = 'none'"),
+                            ("ad", "ad_id = 'none'")):
+            total = query(self.db, "platform_periods", **{name: value})
+            self.assertEqual(total[0]["ad_spend"] if total else None, 30 if name == "campaign_id" else None, name)
+
+
+    def test_paid_trend_counts_whole_days(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_ad_performance_daily AS
+          SELECT 'one' AS sm_store_id, day::date AS date, 'meta' AS source_system, spend AS ad_spend, 100 AS ad_impressions,
+            10 AS ad_clicks, 1 AS ad_platform_reported_conversions, 0 AS ad_platform_reported_revenue
+          FROM (VALUES ('2020-10-12', 10), ('2020-10-13', 20), ('2020-10-14', 40)) t(day, spend)
+        """)
+        # Mid-day on Oct 14, a period to date ends on Oct 13: today's partial spend is left out.
+        rows = query(self.db, "paid_trend", clock="2020-10-14T12:00:00Z", date="date >= DATE '2020-10-11'", paid_metric="'spend'")
+        self.assertEqual([(str(r["period"])[:10], r["value"]) for r in rows], [("2020-10-12", 10), ("2020-10-13", 20)])
 
     def test_balance_is_not_a_purchase_population(self):
         self.db.execute("""
@@ -288,6 +353,38 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual(selected("date >= DATE '2020-10-11'"), ("2020-10-11", "2020-10-13", 120))
         self.assertEqual(selected("date BETWEEN DATE '2020-10-14' AND DATE '2020-10-20'"), ("2020-10-14", "2020-10-14", 40))
 
+
+    def test_a_period_in_progress_ends_on_whole_days_in_the_reporting_zone(self):
+        # 05:00 UTC on Oct 14 is still Oct 13 in Los Angeles, so there the period to date ends on Oct 12.
+        def selected(zone=None):
+            row = query(self.db, "comparison", clock="2020-10-14T05:00:00Z", zone=zone,
+                        date="date BETWEEN DATE '2020-10-11' AND DATE '2020-10-20'")[0]
+            return str(row["start_date"])[:10], str(row["end_date"])[:10], row["period_net_revenue"]
+
+        self.assertEqual(selected(), ("2020-10-11", "2020-10-13", 120))
+        self.assertEqual(selected("America/Los_Angeles"), ("2020-10-11", "2020-10-12", 90))
+        # 20:00 UTC on Oct 14 is Oct 15 in Tokyo, where October 1-12 ended three days ago: a closed range,
+        # not a month to date.
+        def previous(zone=None):
+            row = query(self.db, "comparison", clock="2020-10-14T20:00:00Z", zone=zone,
+                        date="date BETWEEN DATE '2020-10-01' AND DATE '2020-10-12'")[1]
+            return row["period"], str(row["start_date"])[:10], str(row["end_date"])[:10]
+
+        self.assertEqual(previous(), ("Previous month to date", "2020-09-01", "2020-09-12"))
+        self.assertEqual(previous("Asia/Tokyo"), ("Previous 12 days", "2020-09-19", "2020-09-30"))
+
+    def test_a_whole_month_compares_with_that_whole_month_last_year(self):
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend)
+                           VALUES ('one', DATE '2021-02-10', 'online_dtc', 10, 1, 0)""")
+        def periods(compare):
+            rows = query(self.db, "comparison", compare=compare, compare2="'previous'",
+                         date="date BETWEEN DATE '2021-02-01' AND DATE '2021-02-28'")
+            return (rows[1]["period"], str(rows[1]["start_date"])[:10], str(rows[1]["end_date"])[:10])
+
+        # February 2021 compares with all of February 2020, leap day included.
+        self.assertEqual(periods("'last_year'"), ("Same period last year", "2020-02-01", "2020-02-29"))
+        self.assertEqual(periods("'year'"), ("Same period last year", "2020-02-01", "2020-02-29"))
+
     def test_disjoint_dates_match_across_totals_and_trends(self):
         dates = "selected_calendar.date IN (DATE '2020-10-10', DATE '2020-10-14')"
         kpi, = query(self.db, "kpis", date=dates)
@@ -329,6 +426,28 @@ class InstalledSql(unittest.TestCase):
         self.assertAlmostEqual(cumulative[-1]["mer"], 120 / 45)
         self.assertEqual([r["compare_net_revenue"] for r in cumulative], [None, None, 20, 20, 20])
         self.assertEqual(cumulative[-1]["compare_mer"], 2)
+
+
+    def test_cumulative_comparison_ends_on_its_whole_period_total(self):
+        table = "tenant_sm_transformed_v2.rpt_executive_summary_daily"
+        self.db.execute(f"""
+          DELETE FROM {table};
+          INSERT INTO {table} (sm_store_id, date, sm_channel, order_net_revenue, order_count, ad_spend, website_sessions)
+          VALUES ('one','2020-09-30','online_dtc',5,1,0,1), ('one','2020-10-01','online_dtc',10,1,0,1),
+                 ('one','2020-10-31','online_dtc',50,1,0,1), ('one','2020-11-01','online_dtc',20,1,0,1),
+                 ('one','2020-11-30','online_dtc',30,1,0,1)
+        """)
+        def trend(month, values):
+            return query(self.db, "trend", date=f"selected_calendar.date BETWEEN DATE '{month}-01' AND LAST_DAY(DATE '{month}-01')",
+                         trend_values=f"'{values}'")
+        # November's 30 days against October's 31: the last point compares the whole of October, as the summary does.
+        november = trend("2020-11", "cumulative")
+        self.assertEqual([(r["net_revenue"], r["compare_net_revenue"]) for r in november[-2:]], [(20, 10), (50, 60)])
+        # October's 31 days against September's 30: September's total holds through October's last day.
+        october = trend("2020-10", "cumulative")
+        self.assertEqual((october[-1]["net_revenue"], october[-1]["compare_net_revenue"]), (60, 5))
+        # Daily values compare day for day: October 31 has no September day.
+        self.assertEqual([(r["date"].day, r["compare_net_revenue"]) for r in trend("2020-10", "daily")], [(1, None), (31, None)])
 
     def test_negative_and_missing_money_in_the_mixed_unit_card(self):
         self.db.execute("UPDATE tenant_sm_transformed_v2.rpt_executive_summary_daily SET order_net_revenue = -1234.56 WHERE date = '2020-10-13'")
@@ -568,6 +687,24 @@ class InstalledSql(unittest.TestCase):
                         acquisition="'no_filters'",as_of_month="DATE '2020-10-01'")
         self.assertEqual((older["month_age"],older["lifetime_revenue_per_customer"],older["gross_profit_lifetime_value"]), (3,.1,.05))
         self.assertIsNone(older["point_change"])
+
+
+    def test_an_incomplete_as_of_month_reads_as_the_latest_completed_one(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters AS
+          SELECT 'no_filters' AS acquisition_order_filter_dimension, 'all' AS acquisition_order_filter_dimension_value,
+            'all_orders' AS sm_order_line_type, 'etsy' AS sm_channel, month_start::date AS cohort_month,
+            1 AS months_since_first_order, 100 AS cohort_size, 10 AS customer_count, 'a' AS sm_store_id,
+            10 AS cumulative_second_order_count, 10 AS cumulative_order_net_revenue, 5 AS cumulative_order_gross_profit
+          FROM (VALUES ('2020-08-01'), ('2020-09-01')) t(month_start)
+        """)
+        def months(as_of, clock):
+            return query(self.db, "retention_month_one", clock=clock, acquisition_channel="'etsy'", acquisition="'no_filters'",
+                         as_of_month=f"DATE '{as_of}'")
+        # Mid-October, October has unfinished days: it reads as September, whose cohort is not a month old yet.
+        october = months("2020-10-01", "2020-10-14T12:00:00Z")
+        self.assertEqual(october, months("2020-09-01", "2020-10-14T12:00:00Z"))
+        self.assertNotEqual(october, months("2020-10-01", "2020-11-14T12:00:00Z"))
 
     def test_product_explorer_search_narrows_rows_not_shares(self):
         self.db.execute("""
@@ -852,6 +989,26 @@ class InstalledSql(unittest.TestCase):
         rows = query(self.db, "cancel_reasons", date="subscription_cancelled_date = DATE '2020-10-12'")
         self.assertEqual(sorted(r["variant"] for r in rows), ["12", "SKU-1", "Unknown"])
 
+
+    def test_cancel_reasons_beyond_the_list_combine_in_all_other(self):
+        # 101 reasons, the first two ending twice: the 99 largest keep a row and the rest combine last.
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_subscriptions AS
+          SELECT 'one' AS sm_store_id, CAST(i AS varchar) AS subscription_id, DATE '2020-10-12' AS subscription_cancelled_date,
+            'Reason ' || lpad(CAST(i % 101 AS varchar), 3, '0') AS cancellation_reason, 'Tote' AS product_title, 'SKU' AS sku,
+            1 AS variant_id, 1 AS order_interval_frequency, 'month' AS order_interval_unit
+          FROM range(103) t(i)
+        """)
+        reasons = lambda: query(self.db, "cancel_reasons", date="subscription_cancelled_date = DATE '2020-10-12'")
+        rows = reasons()
+        self.assertEqual((len(rows), sum(r["ended"] for r in rows)), (100, 103))
+        self.assertEqual([(r["reason"], r["ended"]) for r in rows[:2]], [("Reason 000", 2), ("Reason 001", 2)])
+        self.assertEqual(rows[-1], {"reason": "All other", "product": None, "variant": None, "cadence": None, "ended": 2})
+        # 100 combinations fit the list whole.
+        self.db.execute("DELETE FROM tenant_sm_transformed_v2.obt_subscriptions WHERE cancellation_reason = 'Reason 100'")
+        rows = reasons()
+        self.assertEqual((len(rows), sum(r["ended"] for r in rows), rows[-1]["reason"]), (100, 102, "Reason 099"))
+
     def test_value_per_subscriber_uses_the_charge_providers_original_cohort(self):
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.obt_subscriptions AS SELECT *, 'UTC' AS reporting_timezone
@@ -1024,6 +1181,38 @@ class InstalledSql(unittest.TestCase):
         [reply] = query(self.db, "first_reply", date="selected_calendar.date = DATE '2020-10-12'")
         self.assertEqual((reply["opened_count"], reply["replied_count"]), (2, 0))
 
+    def test_first_reply_median_counts_waiting_tickets_at_their_wait_so_far(self):
+        # The store's tickets run to 20:00 on Oct 12; an update dated 2099 is skipped, not taken as the cutoff.
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_tickets AS
+          SELECT 'one' AS sm_store_id, key AS sm_ticket_key, 'gorgias' AS source_system, 'email' AS ticket_communication_channel,
+            status AS ticket_status, false AS is_ticket_from_agent, false AS is_ticket_spam,
+            created::timestamp AS ticket_created_at, created::timestamp AS ticket_created_at_local_datetime,
+            updated::timestamp AS ticket_updated_at, closed::timestamp AS ticket_closed_at, NULL::timestamp AS ticket_last_message_at
+          FROM (VALUES
+            ('one', '2020-10-12 08:00:00', 'closed', NULL, '2020-10-12 10:00:00'),
+            ('five', '2020-10-12 08:00:00', 'open', NULL, NULL),
+            ('nine', '2020-10-12 08:00:00', 'open', NULL, NULL),
+            -- Still waiting after 3 and 2 hours, one with no status.
+            ('waiting', '2020-10-12 17:00:00', 'open', NULL, NULL),
+            ('unknown', '2020-10-12 18:00:00', NULL, NULL, NULL),
+            -- Closed without a response: no response time.
+            ('dropped', '2020-10-12 08:00:00', 'closed', NULL, '2020-10-12 09:00:00'),
+            -- Earlier tickets set the cutoff.
+            ('earlier', '2020-10-05 08:00:00', 'open', '2020-10-12 20:00:00', NULL),
+            ('future', '2020-10-05 08:00:00', 'open', '2099-01-01 00:00:00', NULL)
+          ) t(key, created, status, updated, closed);
+          CREATE TABLE tenant_sm_transformed_v2.obt_customer_support_ticket_messages AS
+          SELECT 'one' AS sm_store_id, key AS sm_ticket_key, true AS is_message_from_agent, true AS is_message_public,
+            sent::timestamp AS message_sent_at
+          FROM (VALUES ('one', '2020-10-12 09:00:00'), ('five', '2020-10-12 13:00:00'), ('nine', '2020-10-12 17:00:00'),
+                       ('nine', '2020-10-12 19:00:00')) t(key, sent)
+        """)
+        [desk] = query(self.db, "first_reply", clock="2020-10-14T12:00:00Z", date="selected_calendar.date = DATE '2020-10-12'")
+        self.assertEqual((desk["channel"], desk["opened_count"], desk["replied_count"]), ("Email", 6, 3))
+        # Replies after {1, 5, 9} hours plus waits of 3 and 2 so far: a lower bound, shown while it can still rise.
+        self.assertEqual(float(desk["first_reply_hours"]), 3.0)
+
     def test_subscription_list_uses_the_published_day_across_fall_back(self):
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.obt_subscriptions AS
@@ -1057,17 +1246,68 @@ class InstalledSql(unittest.TestCase):
         [day] = query(self.db, "geography_trend", country="'PR'", region="'Puerto Rico'")
         self.assertEqual(day["orders"], 1)
 
+
+    def test_places_that_sold_only_in_compare_with_show_their_decline(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_orders AS
+          SELECT 'one' AS sm_store_id, country AS order_shipping_country_code, region AS order_shipping_state, key AS sm_order_key,
+                 revenue AS order_net_revenue, TRUE AS is_order_sm_valid, 'online_dtc' AS sm_channel,
+                 day::timestamp AS order_processed_at_local_datetime
+          FROM (VALUES ('US','NY','a',50,'2020-10-12 12:00:00'), ('US','NY','b',30,'2020-10-10 12:00:00'),
+                       ('US','CA','c',20,'2020-10-11 12:00:00'), ('CA','ON','d',40,'2020-10-10 12:00:00')) t(country,region,key,revenue,day)
+        """)
+        # Canada sold only in the previous two days: it shows its decline, and the map leaves it blank.
+        countries = {r["country"]: (r["orders"], r["map_orders"], r["net_revenue"], r["net_revenue_difference"])
+                     for r in query(self.db, "geography")}
+        self.assertEqual(countries, {"CA": (0, None, 0, -40), "US": (1, 1, 50, 0)})
+        regions = [(r["region"], r["orders"], r["net_revenue_difference"]) for r in query(self.db, "geography_regions", country="'US'")]
+        self.assertEqual(regions, [("NY", 1, 20), ("CA", 0, -20)])
+
     def test_shipping_speed_uses_the_stores_own_creation_day(self):
         self.db.execute("""
           INSERT INTO tenant_sm_transformed_v2.dim_stores VALUES ('west','America/Los_Angeles');
           CREATE TABLE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment AS
           SELECT 'west' AS sm_store_id, created::timestamptz AS order_created_at, NULL::timestamptz AS first_fulfilled_at,
-            NULL::timestamptz AS first_in_transit_at, NULL::timestamptz AS first_delivered_at, 'unfulfilled' AS order_fulfillment_status
+            NULL::timestamptz AS first_in_transit_at, NULL::timestamptz AS first_delivered_at, 'unfulfilled' AS order_fulfillment_status,
+            1 AS fulfillable_quantity
           FROM (VALUES ('2020-10-13 03:00:00Z'), ('2020-10-12 09:00:00Z'), ('2020-10-13 09:00:00Z')) t(created)
         """)
         # 03:00 UTC on Oct 13 is the evening of Oct 12 in Los Angeles.
         [week] = query(self.db, "shipping_speed", date="selected_calendar.date = DATE '2020-10-12'")
         self.assertEqual((str(week["created_week"]), week["eligible_orders"]), ("2020-10-12", 2))
+
+    def test_shipping_medians_count_open_orders_at_their_time_so_far(self):
+        # The store's rows run to 20:00 on Oct 12; a delivery dated 2099 is skipped, not taken as the cutoff.
+        # DuckDB reads a UTC day in its session zone; BigQuery reads it in the UTC zone the SQL names.
+        self.db.execute("SET TimeZone = 'UTC'")
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment AS
+          SELECT 'one' AS sm_store_id, created::timestamptz AS order_created_at, shipped::timestamptz AS first_fulfilled_at,
+            dispatched::timestamptz AS first_in_transit_at, delivered::timestamptz AS first_delivered_at,
+            status AS order_fulfillment_status, remaining AS fulfillable_quantity
+          FROM (VALUES
+            -- Shipped after 1, 5 and 9 hours; two delivered after 4 and 6 hours, one in transit for 2 so far.
+            ('2020-10-12 00:00:00Z', '2020-10-12 01:00:00Z', '2020-10-12 02:00:00Z', '2020-10-12 06:00:00Z', 'fulfilled', 0),
+            ('2020-10-12 00:00:00Z', '2020-10-12 05:00:00Z', '2020-10-12 06:00:00Z', '2020-10-12 12:00:00Z', 'fulfilled', 0),
+            ('2020-10-12 00:00:00Z', '2020-10-12 09:00:00Z', '2020-10-12 18:00:00Z', NULL, 'fulfilled', 0),
+            -- Open for 3 and 2 hours so far: unfulfilled or partly fulfilled, with units left or none recorded.
+            ('2020-10-12 17:00:00Z', NULL, NULL, NULL, 'partial', 2),
+            ('2020-10-12 18:00:00Z', NULL, NULL, NULL, 'unfulfilled', NULL),
+            -- No duration: nothing left to ship, or fulfilled with no fulfillment time.
+            ('2020-10-12 00:00:00Z', NULL, NULL, NULL, 'unfulfilled', 0),
+            ('2020-10-12 00:00:00Z', NULL, NULL, NULL, 'partial', 0),
+            ('2020-10-12 00:00:00Z', NULL, NULL, NULL, 'fulfilled', NULL),
+            -- Earlier orders set the cutoff.
+            ('2020-10-05 00:00:00Z', '2020-10-06 00:00:00Z', '2020-10-06 00:00:00Z', '2020-10-12 20:00:00Z', 'fulfilled', 0),
+            ('2020-10-05 00:00:00Z', '2020-10-06 00:00:00Z', '2020-10-06 00:00:00Z', '2099-01-01 00:00:00Z', 'fulfilled', 0)
+          ) t(created, shipped, dispatched, delivered, status, remaining)
+        """)
+        [week] = query(self.db, "shipping_speed", clock="2020-10-14T12:00:00Z", date="selected_calendar.date = DATE '2020-10-12'")
+        self.assertEqual((str(week["created_week"]), week["eligible_orders"], week["observed_ships"], week["observed_deliveries"]),
+                         ("2020-10-12", 8, 3, 2))
+        # Shipping {1, 5, 9} plus open orders at 3 and 2 hours; transit {4, 6} plus 2 hours so far. Each is a
+        # lower bound, shown while it can still rise.
+        self.assertEqual((float(week["fulfill_hours"]), float(week["transit_hours"])), (3.0, 4.0))
 
     def test_shopify_updates_through_the_earliest_store_latest_sync(self):
         # DuckDB formats in its session zone; BigQuery formats in the UTC zone the SQL names.
@@ -1468,6 +1708,35 @@ class InstalledSql(unittest.TestCase):
         for row in (by_table["obt_inventory_positions"], by_table["rpt_shopify_order_fulfillment"]):
             self.assertIsNone(row["connect_action"])
             self.assertIsNone(row["connector_url"])
+
+
+    def test_data_health_lists_every_source_by_its_oldest_store(self):
+        self.db.execute("""
+          CREATE SCHEMA IF NOT EXISTS tenant_sm_metadata;
+          CREATE TABLE tenant_sm_metadata.dim_data_dictionary AS
+          SELECT store AS sm_store_id, dataset AS dataset_name, name AS table_name, latest::date AS table_last_data_date,
+            fresh AS table_has_fresh_data_14d, 'About ' || name AS table_description
+          FROM (VALUES ('a', 'tenant_sm_transformed_v2', 'rpt_executive_summary_daily', '2020-10-13', true),
+                       ('b', 'tenant_sm_transformed_v2', 'rpt_executive_summary_daily', '2020-09-01', false),
+                       ('a', 'tenant_sm_transformed_v2', 'dim_stores', '2020-10-13', true),
+                       ('a', 'elsewhere', 'obt_orders', '2020-10-13', true)) t(store, dataset, name, latest, fresh)
+        """)
+        def health(**filters):
+            rows = query(self.db, "data_health", **filters)
+            return rows, {r["source_table"]: (r["latest_data_date"] and str(r["latest_data_date"])[:10], r["fresh_within_14_days"])
+                          for r in rows}
+
+        rows, tables = health()
+        # Several stores: a table is as old as its oldest store, and fresh only when every store is.
+        self.assertEqual((tables["rpt_executive_summary_daily"], tables["dim_stores"]),
+                         (("2020-09-01", False), ("2020-10-13", True)))
+        # Every table the dashboards read is listed; one without a dictionary row in its dataset comes first, undated.
+        self.assertEqual(tables["obt_orders"], (None, None))
+        self.assertGreater(len(rows), 7)
+        self.assertEqual(rows[0]["latest_data_date"], None)
+        self.assertEqual([r["source_table"] for r in rows if r["latest_data_date"]][:2], ["rpt_executive_summary_daily", "dim_stores"])
+        _, store = health(store="sm_store_id = 'a'")
+        self.assertEqual(store["rpt_executive_summary_daily"], ("2020-10-13", True))
 
     def test_start_here_returns_exactly_its_presets_in_order(self):
         literal = {key: card for key, card in cards.items() if "presets" in card}

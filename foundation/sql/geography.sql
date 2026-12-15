@@ -26,6 +26,8 @@ selected_countries AS (
 SELECT
   selection.country,
   selection.orders,
+  -- The map shades only countries with orders in the selection; one seen only in Compare with stays blank.
+  NULLIF(selection.orders, 0) AS map_orders,
   selection.net_revenue,
   selection.net_revenue - comparison.net_revenue AS net_revenue_difference,
   SAFE_DIVIDE(selection.net_revenue, selection.orders) AS net_revenue_per_order,
