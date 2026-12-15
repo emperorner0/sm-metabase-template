@@ -115,8 +115,10 @@ a calendar week compares as any other range. A card whose source your warehouse 
 deliver is left out without hiding the rest of its tab.
 
 Revenue drivers and channel contributions require the same stores in both
-periods. If store coverage differs, Overview keeps the observed totals and
-leaves those changes blank for the affected comparison. A new channel at a
+periods, each with data from the comparison's first day: before a store's
+first day of data its days would count as zeros and read as growth. If store
+coverage differs, Overview keeps the observed totals and leaves those changes
+blank for the affected comparison. A new channel at a
 store with data in both periods can still contribute. Comparison tables show
 percentage changes only when the prior value is positive. Signed amounts and
 differences remain visible, including refunds and ad credits.
