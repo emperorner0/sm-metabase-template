@@ -15,5 +15,5 @@
     "api.github.com"
   ],
   "integrations": [],
-  "node": "24.7.0"
+  "node": "24.24.0"
 }
