@@ -25,10 +25,14 @@ Edit `foundation/sql/<key>.sql`. Keep the rules the checks enforce:
   reads. A filter without a default goes inside `[[AND ...]]`, which Metabase
   drops when it is empty. A dashboard shows the filters its cards take, so
   adding `{{grain}}` to a question adds the Period filter to its dashboards.
-- Wrap summary order measures in `IF(@valid_sales_channel, order_count, 0)`,
-  substituting the order measure you need. The installer expands the predicate
-  from `VALID_SALES_CHANNELS` in `foundation/questions.mjs`. Spend, sessions
-  and clicks count every row.
+- A question that works out periods takes today from the `{{today}}` filter,
+  never from `CURRENT_DATE` or `CURRENT_TIMESTAMP`: BigQuery does not cache a
+  query that reads the clock. The `periods` and `selected_period` includes
+  already do this; follow `include/reporting_today.sql` if you need today
+  directly. The tests enforce it.
+- To read only the selected and compared days of a large partitioned table,
+  wrap the source's day in `include/period_cover.sql`, as the product and
+  geography questions do.
 - SQL several questions share lives in `foundation/sql/include/`; a line
   `-- @include periods` stands for `include/periods.sql`. The `periods`
   include turns a `selected` CTE (`start_date`, `end_date`, `has_gaps`) into the comparison
@@ -59,6 +63,9 @@ Edit `foundation/sql/<key>.sql`. Keep the rules the checks enforce:
 - On `rpt_executive_summary_daily`, wrap order measures (revenue, discounts,
   refunds, order counts, new and repeat orders) in the valid-channel test, as
   the existing files do. Spend and sessions count every row.
+  The test is `IF(@valid_sales_channel, order_count, 0)` with your measure in
+  place of `order_count`; the installer expands it from `VALID_SALES_CHANNELS`
+  in `foundation/questions.mjs`. Clicks count every row too.
 - Give every output column a unit or mark it a dimension: add new aliases to
   `outputFormats` (`currency`, `percent`, `ratio`, `count`, `number`,
   `identifier`) or `outputDimensions`, and a heading to `columnTitles`.

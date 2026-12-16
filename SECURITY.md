@@ -7,9 +7,8 @@ Report security issues privately through GitHub: on this repository's
 public issue.
 
 If your report involves a live credential, do not include it. If you believe a
-warehouse key file was exposed, an editor or admin revokes it in **Dashboards &
-Apps** in your SourceMedium workspace (**Manage → Revoke access**) and creates a
-new one; replacing the key alone does not cut off tokens already issued. Then
+warehouse key file was exposed, an editor or admin revokes it in **Dashboards** in your
+SourceMedium workspace (**Manage → Revoke access**) and creates a new one; replacing the key alone does not cut off tokens already issued. Then
 contact SourceMedium.
 
 ## Scope and design limits
