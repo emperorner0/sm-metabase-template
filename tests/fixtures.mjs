@@ -220,10 +220,13 @@ const commerceFields = {
   rpt_ad_attribution_performance_daily: {
     date:'type/Date',sm_store_id:'type/Text',source_system:'type/Text',ad_campaign_name:'type/Text',ad_name:'type/Text',ad_group_id:'type/Text',ad_group_name:'type/Text',
     ad_id:'type/Text',ad_campaign_id:'type/Text',sm_channel:'type/Text',ad_campaign_tactic:'type/Text',waterfall_level:'type/Text',
-    ad_spend:'type/Float',ad_platform_reported_conversions:'type/Float',sm_first_touch_conversions:'type/Float',sm_linear_conversions:'type/Float',sm_last_touch_conversions:'type/Float'
+    ad_spend:'type/Float',ad_platform_reported_conversions:'type/Float',sm_first_touch_conversions:'type/Float',sm_linear_conversions:'type/Float',sm_last_touch_conversions:'type/Float',
+    ad_creative_image_url:'type/Text',sm_first_touch_revenue:'type/Float',sm_linear_revenue:'type/Float',sm_last_touch_revenue:'type/Float',ad_platform_reported_revenue:'type/Float'
   },
   "obt_purchase_journeys_with_mta_models": {
     purchase_sm_order_key:'type/Text',sm_event_name:'type/Text',days_to_conversion:'type/Text',linear_conversion_impact:'type/Text',
+    purchase_order_revenue:'type/Float',source_system:'type/Text',first_touch_revenue_impact:'type/Text',last_touch_revenue_impact:'type/Text',
+    linear_revenue_impact:'type/Text',sm_is_purchase_attributable_by:'type/Text',unique_dimension_value_count:'type/Text',
     "dimension_value": "type/Text",
     "first_touch_conversion_impact": "type/Text",
     "last_touch_conversion_impact": "type/Text",

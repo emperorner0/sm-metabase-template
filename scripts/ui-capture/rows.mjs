@@ -443,6 +443,24 @@ export const rows = {
   paid_attribution:[
     {platform:'Meta',campaign:'Summer',creative:'Tote in motion',credit_scope:'Ad',spend:900,platform_conversions:31,first_credit:22,linear_credit:19.5,last_credit:18,placement_count:2,listed_spend_share:1,listed_last_share:1},
     {platform:'Google',campaign:'Brand',creative:'Store name',credit_scope:'Brand',spend:320,platform_conversions:25,first_credit:0,linear_credit:0,last_credit:0,placement_count:2,listed_spend_share:1,listed_last_share:1}],
+  mta_health:[['All tracked purchases',4120,618000],['Marketing channel',3460,519000],['Ad',820,131000],['Campaign',760,124000],
+    ['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000]].map(([dimension,purchases,revenue]) =>
+    ({dimension,purchases,purchase_share:purchases/4120,revenue,revenue_share:revenue/618000})),
+  mta_sources:[{source_system:'ga4',purchases:2310,purchase_share:2310/4120,revenue:352000},{source_system:'elevar',purchases:1810,purchase_share:1810/4120,revenue:266000}],
+  mta_model_totals:[{modeled_purchases:3460,attributable_revenue:519000}],
+  mta_depth:[['1',2960,441000],['2',430,66000],['3',70,12000]].map(([distinct_values,purchases,revenue]) =>
+    ({distinct_values,purchases,purchase_share:purchases/3460,revenue})),
+  mta_models:[['organic_search',168000,161000,152000,1120,1080,1010],['email',142000,149000,155000,960,1000,1050],
+    ['meta',98000,92000,88000,640,610,580],['google_search_non_brand',62000,66000,70000,420,440,470],['sms',49000,51000,54000,320,350,350]]
+    .map(([dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions]) =>
+      ({dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions})),
+  mta_days:[['organic_search',1180,4.9,171000],['email',990,15.9,148000],['meta',640,8.7,97000],['sms',330,26,50000]]
+    .map(([first_value,purchases,average_days,revenue]) => ({first_value,purchases,average_days,revenue})),
+  mta_ads:[
+    {image_url:null,platform:'meta_ads',ad_id:'6885605',ad_name:'Tote in motion',campaign:'Summer',tactic:'prospecting',spend:7318.22,first_revenue:8421.91,
+      linear_revenue:7455.46,last_revenue:7031.52,platform_revenue:19085.69,first_roas:8421.91/7318.22,linear_roas:7455.46/7318.22,last_roas:7031.52/7318.22,ad_count:2},
+    {image_url:null,platform:'google_ads',ad_id:'8110804',ad_name:'Canvas search',campaign:'Shopping',tactic:'prospecting',spend:2522.69,first_revenue:3636.71,
+      linear_revenue:994.63,last_revenue:362.80,platform_revenue:4248.13,first_roas:3636.71/2522.69,linear_roas:994.63/2522.69,last_roas:362.80/2522.69,ad_count:2}],
   model_comparison:[
     {channel:'Paid search',first_credit:152,last_credit:119},
     {channel:'Organic search',first_credit:85,last_credit:94},

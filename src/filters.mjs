@@ -60,6 +60,15 @@ function registry({store, asOf}) {
     {id: 'campaign_id', name: 'Campaign ID', column: 'ad_campaign_id', type: 'string/='},
     {id: 'ad_set', name: 'Ad set name', column: 'ad_group_name', type: 'string/contains'},
     {id: 'ad', name: 'Ad name', column: 'ad_name', type: 'string/contains'},
+    {id: 'ad_id', name: 'Ad ID', column: 'ad_id', type: 'string/='},
+    {id: 'campaign_tactic', name: 'Campaign tactic', column: 'ad_campaign_tactic', type: 'string/='},
+    // Multi-touch attribution: the published journey dimension every MTA question reads, and the
+    // journeys it keeps (foundation/sql/include/mta_journeys.sql).
+    {id: 'mta_dimension', name: 'Model dimension', variable: 'text', ...choice([['marketing_channel', 'Marketing channel'], ['ad', 'Ad'],
+      ['campaign', 'Campaign'], ['ad_group', 'Ad group'], ['landing_page', 'Landing page'], ['email_sms', 'Email/SMS']], 'marketing_channel')},
+    {id: 'mta_min_values', name: 'Minimum distinct values', variable: 'number', type: 'number/=', sectionId: 'number', required: true, default: [1]},
+    {id: 'mta_first_value', name: 'First-touch value', variable: 'text', ...text},
+    {id: 'mta_last_value', name: 'Last-touch value', variable: 'text', ...text},
     // The format's display name (foundation/sql/include/creative_format_filter.sql), so the
     // formats table's (none) row, a format a platform left blank, filters like any other.
     {id: 'asset_role', name: 'Asset type', column: 'asset_role', type: 'string/='},
