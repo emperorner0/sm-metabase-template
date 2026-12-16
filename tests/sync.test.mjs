@@ -30,11 +30,12 @@ test('commerce comparisons bind the date picker to calendar days and keep the or
     assert.equal(native['template-tags'].date.alias, 'selected_calendar.date');
     assert.ok(native.query.includes(') selected_calendar'));
   }
-  // The signup day is published by subscriptions and can differ from the dashboard time zone.
+  // The signup day is published by subscriptions and can differ from the dashboard time zone. The
+  // list reads the UTC creation partitions around the selected days, then keeps the signup days.
   const list = cards.find(node => node.key === 'question:subscription_list').body(new Map()).dataset_query.native;
   const signups = foundationTables.find(t => t.name === 'obt_subscriptions').fields.find(f => f.name === 'subscription_created_date');
   assert.equal(list['template-tags'].date.dimension[1], signups.id);
-  assert.equal(list['template-tags'].date.alias, undefined);
+  assert.equal(list['template-tags'].date.alias, 'selected_calendar.date');
   // The orders headline filters its own column, so it reads only the selected dates.
   const total = cards.find(node => node.key === 'question:eligible_order_total').body(new Map()).dataset_query.native;
   assert.equal(total['template-tags'].date.alias, undefined);
@@ -56,8 +57,8 @@ test('commerce comparisons bind the date picker to calendar days and keep the or
 test('questions that read signals for the selected local days filter shifts of their UTC partition day', () => {
   // Signals are partitioned by UTC processing month. A Date filter on the store-local day alone is
   // not a partition filter, so these questions read them through include/signals_selected, which
-  // also takes the Date filter on a UTC day shift. order_attribution filters only the local day:
-  // it reads nothing until an order is selected, and the order key's clustering narrows that read.
+  // also takes the Date filter on a UTC day shift. order_attribution reads one order's signals from
+  // the UTC days around the selected local days (include/local_day_cover).
   const nodes = full().nodes;
   for (const key of ['attribution', 'assignment_summary', 'journey_evidence', 'journey_order']) {
     const query = nodes.find(node => node.key === 'question:' + key).body(new Map()).dataset_query.native.query;

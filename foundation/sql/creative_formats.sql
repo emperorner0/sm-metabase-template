@@ -15,6 +15,9 @@ formats AS (
   FROM period_ranges periods
   JOIN `DATASET.rpt_ad_performance_daily`
     ON `DATASET.rpt_ad_performance_daily`.date BETWEEN periods.range_start AND periods.range_end
+    AND WITH(source_date AS `DATASET.rpt_ad_performance_daily`.date,
+-- @include period_cover
+    )
   LEFT JOIN latest_formats
     ON latest_formats.creative_id = ad_creative_id AND latest_formats.ad_platform =
       -- @include ad_platform_name

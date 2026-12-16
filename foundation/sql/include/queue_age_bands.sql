@@ -1,3 +1,7 @@
+-- source_records holds the queue's open records (is_open) and at most one other, which says
+-- the source has a record in scope: with none open, the queue reads clear; with neither, the
+-- card is empty and hides. Open records are read alone, so a table clustered by state skips
+-- its closed records, and the other reads no more than the store column.
 bands AS (
   SELECT IF(COALESCE(is_open, FALSE),
 -- @include age_band

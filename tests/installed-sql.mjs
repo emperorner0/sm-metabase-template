@@ -29,6 +29,8 @@ for (const recipe of questions) {
       // Metabase writes a field filter with an alias (Date, Today) on it in place of the column.
       aliases: Object.fromEntries(Object.values(card.dataset_query.native['template-tags'])
         .filter(tag => tag.alias).map(tag => [tag.name, tag.alias])),
+      // Without an alias, the source column Metabase writes the Date filter on.
+      dateColumn: recipe.date ?? null,
       fixture: Object.keys(rows[recipe.key][0] ?? emptyTypes[recipe.key]),
       // A literal question's rows are its definition, so the check compares them whole.
       ...(recipe.literal ? {presets: presetRows(recipe.key)} : {})};

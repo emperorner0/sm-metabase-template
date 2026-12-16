@@ -8,7 +8,9 @@ WITH open_tickets AS (
     AS channel,
     COALESCE(NULLIF(TRIM(ticket_assignee_full_name), ''), 'Unassigned') AS assignee
   FROM `DATASET.obt_customer_support_tickets`
-  WHERE TRUE [[AND {{store}}]] AND LOWER(ticket_status) = 'open' AND NOT COALESCE(is_ticket_spam, FALSE)
+  WHERE
+-- @include open_ticket
+    [[AND {{store}}]]
 )
 SELECT ticket_id, COALESCE(NULLIF(TRIM(ticket_subject), ''), 'No subject') AS subject, ticket_status, age_hours,
   priority, team, channel, assignee,
