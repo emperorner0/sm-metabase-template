@@ -57,7 +57,7 @@ const SHIPPING = {[ORDERS]: ['order_shipping_country_code', 'order_shipping_stat
 export const SOURCES = {
   rpt_live_status: ["Live availability", "Live data"],
   rpt_live_orders_hourly: ["Live sales", "Shopify"],
-  rpt_live_sessions_hourly: ["Live sessions", "GA4 or Elevar"],
+  rpt_live_sessions_hourly: ["Live sessions", "GA4 or Audiense"],
   rpt_live_ad_performance_daily: ["Live spend", "your ad platforms"],
   [SUMMARY]: ['Commerce summary', 'your store'], [ADS]: ['Paid marketing', 'your ad platforms'],
   [ASSETS]: ['Creative assets', 'your ad platforms'], dim_stores: ['Store details', 'your store'],
