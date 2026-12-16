@@ -59,12 +59,14 @@ function titleOf(name) {
 
 // The filters the SQL names become its template tags: a field filter on a column of the
 // question's own table, or a value the SQL reads.
-// A `dateField` types the Date filter from a DATE column of another table in the dataset.
+// A filter's `field`, or a question's `dateField` for the Date filter, types the filter from a
+// DATE column of another table in the dataset; its `alias`, or the question's `dateAlias`, is
+// the column of the SQL it applies to.
 function templateTags(recipe, sql, options, table) {
   const tags = {};
   for (const filter of filtersIn(sql, options)) {
     const common = {id: filter.id, name: filter.id, 'display-name': filter.name, required: !!filter.required};
-    const typed = filter.id === 'date' && recipe.dateField;
+    const typed = filter.field ?? (filter.id === 'date' && recipe.dateField);
     const source = typed ? options.tables?.find(t => t.schema === options.dataset && t.name === typed.table && t.active !== false) : table;
     const name = typed ? typed.column : filter.column === 'date' ? recipe.date : filter.column;
     const column = name && source?.fields.find(f => f.name === name && f.active !== false);
@@ -75,8 +77,9 @@ function templateTags(recipe, sql, options, table) {
       tags[filter.id] = {...common, type: filter.variable, ...(value === undefined ? {} : {default: value})};
       continue;
     }
+    const alias = filter.alias ?? (filter.id === 'date' ? recipe.dateAlias : undefined);
     tags[filter.id] = {...common, type: 'dimension', dimension: field(column), 'widget-type': filter.type,
-      ...(filter.id === 'date' && recipe.dateAlias ? {alias: recipe.dateAlias} : {}),
+      ...(alias ? {alias} : {}),
       ...(filter.default === undefined ? {} : {default: filter.default})};
   }
   return tags;

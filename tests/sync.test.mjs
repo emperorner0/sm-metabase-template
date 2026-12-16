@@ -253,7 +253,8 @@ test('the full foundation reuses questions and maps only each question\'s actual
   for (const placement of dashboard.dashcards) {
     const card = m.cards.get(placement.card_id);
     const tags = card.dataset_query.native['template-tags'];
-    const tagIds = Object.keys(tags).filter(id => !id.startsWith('snippet:'));
+    // Today is no dashboard's filter: a dashboard card takes its default.
+    const tagIds = Object.keys(tags).filter(id => !id.startsWith('snippet:') && id !== 'today');
     assert.deepEqual(placement.parameter_mappings.map(p => p.parameter_id).sort(), tagIds.sort());
     for (const mapping of placement.parameter_mappings) {
       assert.equal(mapping.card_id, card.id);
@@ -662,7 +663,7 @@ test('a --store install requires one store in dashboards and questions while All
   const installed = await applyPlan(m.api, definition, options, await plan(m.api, definition));
   const stores = m.cards.get(installed.ids['question:stores']);
   assert.deepEqual(Object.keys(stores.dataset_query.native['template-tags']).filter(id => !id.startsWith('snippet:')).sort(),
-    ['channel', 'compare', 'compare2', 'date']);
+    ['channel', 'compare', 'compare2', 'date', 'today']);
   assert.ok(!m.dashboards.get(installed.ids['dashboard:stores']).parameters.some(p => p.id === 'store'));
   const foundation = m.dashboards.get(installed.ids['dashboard:foundation']);
   assert.deepEqual(foundation.parameters.find(p => p.id === 'store').default, ['store-a']);

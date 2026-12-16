@@ -1,7 +1,7 @@
 -- Comparison periods. Position 1 is the selection, 2 is Compare with and 3 is Second
--- comparison. The question defines a CTE named selected, with start_date and end_date,
--- before this; the foundation's questions take it from selected_period: the requested
--- dates, a period in progress ending on the latest published day. Previous period follows what the
+-- comparison. The question defines a CTE named selected, with start_date and end_date, and
+-- reporting_today before this; the foundation's questions take both from selected_period: the
+-- requested dates, a period in progress ending on the latest published day. Previous period follows what the
 -- selection is: one day compares with the same weekday a week earlier; a calendar month,
 -- quarter or year, complete or to date (ending within the last two days of today in the
 -- reporting time zone), with the one before it; any other range, a calendar week included,
@@ -20,16 +20,16 @@ selection_shape AS (
       WHEN start_date = end_date THEN 'day'
       WHEN start_date = DATE_TRUNC(start_date, MONTH) AND end_date = LAST_DAY(start_date, MONTH) THEN 'month'
       WHEN start_date = DATE_TRUNC(start_date, MONTH) AND DATE_TRUNC(end_date, MONTH) = start_date
-        AND end_date >= DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN 'month_to_date'
+        AND end_date >= DATE_SUB(reporting_today.date, INTERVAL 2 DAY) THEN 'month_to_date'
       WHEN start_date = DATE_TRUNC(start_date, QUARTER) AND end_date = LAST_DAY(start_date, QUARTER) THEN 'quarter'
       WHEN start_date = DATE_TRUNC(start_date, QUARTER) AND DATE_TRUNC(end_date, QUARTER) = start_date
-        AND end_date >= DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN 'quarter_to_date'
+        AND end_date >= DATE_SUB(reporting_today.date, INTERVAL 2 DAY) THEN 'quarter_to_date'
       WHEN start_date = DATE_TRUNC(start_date, YEAR) AND end_date = LAST_DAY(start_date, YEAR) THEN 'year'
       WHEN start_date = DATE_TRUNC(start_date, YEAR) AND DATE_TRUNC(end_date, YEAR) = start_date
-        AND end_date >= DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN 'year_to_date'
+        AND end_date >= DATE_SUB(reporting_today.date, INTERVAL 2 DAY) THEN 'year_to_date'
       ELSE 'rolling'
     END AS kind
-  FROM selected
+  FROM selected CROSS JOIN reporting_today
   WHERE NOT selected.has_gaps
 ),
 comparison_choices AS (

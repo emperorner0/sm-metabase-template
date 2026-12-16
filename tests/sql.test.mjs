@@ -149,6 +149,36 @@ test('the Date filter applies to selected_calendar exactly where a question eval
   }
 });
 
+test('questions that read Today read no warehouse clock, so BigQuery can cache them', async () => {
+  // BigQuery never serves a query that calls CURRENT_DATE or CURRENT_TIMESTAMP from its result
+  // cache. The period rules take the day from Today instead, which a question evaluates only on
+  // its own calendar.
+  const clock = /\bCURRENT_(?:DATE|DATETIME|TIMESTAMP|TIME)\b|STORE_LOCAL_TODAY|STORE_CALENDAR_ROSTER/;
+  const code = text => text.replace(/--[^\n]*/g, '');
+  for (const name of ['selected_period', 'periods']) {
+    const include = readFileSync(new URL(`../foundation/sql/include/${name}.sql`, import.meta.url), 'utf8');
+    assert.match(include, /reporting_today/, name);
+    assert.doesNotMatch(code(include), clock, name);
+  }
+  const reading = questions.filter(q => q.sql === undefined && sql[q.key].includes('{{today}}')).map(q => q.key);
+  assert.ok(['kpis', 'paid_campaign', 'product_explorer', 'geography', 'subscription_movement'].every(key => reading.includes(key)));
+  for (const key of reading) {
+    assert.doesNotMatch(code(sql[key]), clock, key);
+    assert.equal(sql[key].match(/\{\{today\}\}/g).length, sql[key].match(/\)\s*today_calendar\s+WHERE\s+\{\{today\}\}/g)?.length, key);
+    // Joined, never a scalar subquery, which BigQuery would evaluate over the calendar for every row.
+    assert.doesNotMatch(code(sql[key]), /\(\s*SELECT\b[^()]*\bFROM\s+reporting_today\b/i, key);
+  }
+  // No dashboard shows Today, so every dashboard card takes its default; a question opened on its
+  // own shows it. It types from the summary's DATE column, so Metabase compares a calendar day.
+  const {fixtureFoundation} = await import('./fixtures.mjs');
+  const {nodes} = fixtureFoundation();
+  for (const node of nodes.filter(n => n.layout)) assert.ok(!node.layout.parameters.some(p => p.id === 'today'), node.key);
+  const summaryDate = foundationTables.find(t => t.name === 'rpt_executive_summary_daily').fields.find(f => f.name === 'date');
+  assert.deepEqual(nodes.find(n => n.key === 'question:kpis').body(new Map()).dataset_query.native['template-tags'].today,
+    {id: 'today', name: 'today', 'display-name': 'Today', required: true, type: 'dimension', dimension: ['field', summaryDate.id, null],
+      'widget-type': 'date/relative', alias: 'today_calendar.date', default: 'thisday'});
+});
+
 test('creative questions take first spend from one definition, looking back a year from the selection', () => {
   for (const key of ['creative_totals', 'creative_launches', 'creatives']) {
     assert.match(rawSql(key), /^-- @include first_spend$/m, `${key} uses the shared first spend`);
