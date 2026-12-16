@@ -24,6 +24,9 @@ daily AS (
   FROM days CROSS JOIN trend_mode
   LEFT JOIN (
     SELECT * FROM `DATASET.rpt_executive_summary_daily` WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
+      AND WITH(source_date AS date,
+-- @include period_cover
+      )
   ) selected_calendar
     ON selected_calendar.date = days.day /* @trend_fact_day */
   GROUP BY running_sums, days.position, days.period_start, days.day

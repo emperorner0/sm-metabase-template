@@ -4,7 +4,6 @@
 # ///
 """Execute installer-generated GoogleSQL over a small, offline warehouse."""
 import functools
-import collections
 import json
 import re
 import subprocess
@@ -2104,12 +2103,11 @@ def unbounded_reads(key):
 
     def narrow(select, columns):
         # A read of the table alone that names only the store and bounding columns (a store's first or
-        # latest day, or whether it has a record) reads one or two narrow columns, not the history.
+        # latest day, or whether it has a record) reads those one or two columns of every row: a few
+        # percent of the table. BigQuery bills each read of a table by its own columns and bounds, so it
+        # leaves the question's other reads bounded.
         return not select.args.get("joins") and {column.name for column in select.find_all(exp.Column)} <= {"sm_store_id", *columns}
 
-    # BigQuery reads a table once for every read of it in a query, by all their columns and the union
-    # of their bounds, so a narrow unbounded read is harmless only when it is the table's only read.
-    reads = collections.Counter(table.name for table in tree.find_all(exp.Table))
     unbounded = set()
     for table in tree.find_all(exp.Table):
         columns = BOUNDS.get(table.name)
@@ -2118,7 +2116,7 @@ def unbounded_reads(key):
         if isinstance(table.parent, exp.Join) and table.parent.args.get("on") is not None and bounds(table.parent.args["on"], columns):
             continue
         select = table.find_ancestor(exp.Select)
-        if narrow(select, columns) and reads[table.name] == 1:
+        if narrow(select, columns):
             continue
         while select is not None:
             where = select.args.get("where")
@@ -2143,14 +2141,14 @@ class BoundedReads(unittest.TestCase):
     # The questions that read every partition of a history table, each for a reason the Date filter
     # cannot bound: current state (open tickets, failed and queued charges, active subscriptions),
     # events by another date (tickets closed, charges processed, subscriptions ended, any time after
-    # creation), subscriber cohorts, and facts about a store or creative: a store's first day of data
-    # (whether a comparison can count its days), whether it has any record (a clear queue, not a
-    # missing source), its latest records (Shopify's sync time, the data cutoff a wait runs to), and a
-    # creative's first spend and latest format, looked for in the year before the selection. Only a
-    # value worked out before the query (a script) or a table laid out for them bounds these; a script
-    # would stop questions being built on them, so SourceMedium plans the tables (smstack
-    # specs/26q4/dashboard-state-tables-spec.md). The list is exact: a new full read fails here, and so
-    # does a listed read that becomes bounded until it leaves.
+    # creation), subscriber cohorts, and facts about a store or creative: its latest records (Shopify's
+    # sync time, the data cutoff a wait runs to), and a creative's first spend and latest format,
+    # looked for in the year before the selection. Only a value worked out before the query (a script)
+    # or a table laid out for them bounds these; a script would stop questions being built on them, so
+    # SourceMedium plans the tables (smstack specs/26q4/dashboard-state-tables-spec.md). A read of only
+    # the store and day columns (a store's first day of data, or whether it has a record) is not listed:
+    # see narrow() in unbounded_reads. The list is exact: a new full read fails here, and so does a
+    # listed read that becomes bounded until it leaves.
     WHOLE_HISTORY_READS = {
         "billing_queue": ["obt_subscription_charges"], "billing_totals": ["obt_subscription_charges"],
         "collections": ["obt_subscription_charges"], "first_renewal": ["obt_subscription_charges"],
@@ -2161,13 +2159,8 @@ class BoundedReads(unittest.TestCase):
         "closed_tickets": ["obt_customer_support_tickets"],
         "service_quality": ["obt_customer_support_ticket_messages", "obt_customer_support_tickets"],
         "shopify_updates": ["rpt_shopify_order_fulfillment"],
-        "fulfillment_age": ["rpt_shopify_order_fulfillment"], "fulfillment_age_total": ["rpt_shopify_order_fulfillment"],
         "first_reply": ["obt_customer_support_ticket_messages", "obt_customer_support_tickets"],
         "shipping_speed": ["rpt_shopify_order_fulfillment"], "shipping_speed_trend": ["rpt_shopify_order_fulfillment"],
-        **{key: ["rpt_executive_summary_daily"] for key in (
-            "kpis", "kpi_orders", "kpi_spend", "kpi_mer", "kpi_order_value", "kpi_sessions", "comparison",
-            "comparison_measures", "trend", "trend_orders", "trend_order_value", "trend_spend", "trend_mer",
-            "trend_sessions", "revenue_changes", "contributions", "deductions", "purchase_mix")},
         **{key: ["rpt_ad_performance_daily"] for key in (
             "creatives", "creative_totals", "creative_roas", "creative_count", "creative_new", "creative_formats",
             "creative_launches")},

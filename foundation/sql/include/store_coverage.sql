@@ -12,6 +12,9 @@ store_periods AS (
   SELECT DISTINCT sm_store_id, periods.position
   FROM period_ranges periods JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
+    AND WITH(source_date AS `DATASET.rpt_executive_summary_daily`.date,
+-- @include period_cover
+    )
   WHERE TRUE [[AND {{store}}]]
 ),
 store_coverage AS (
