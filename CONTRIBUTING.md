@@ -119,6 +119,44 @@ from the foundation definitions. Its questions return deterministic visual fixtu
 temporary PostgreSQL fixture. Filters display their installed defaults. This checks dashboard
 presentation. SQL reconciliation and filter behavior require the normal installer verification.
 
+### Without Docker
+
+`--runtime native` runs the same Metabase from its jar on a Java 21 with a throwaway native
+PostgreSQL 17, both bound to 127.0.0.1, in a private temporary directory removed on exit. Download
+`https://downloads.metabase.com/v0.65.3/metabase.jar` (SHA-256
+`5230dea520f341bf60250f59e882e2cf69c958f7bed42eec05cb4b7c61cf6bf5` when this was written). Any
+Java 21 works, such as Temurin's JDK unpacked in a folder of your own. `--chrome` uses your
+installed Google Chrome instead of Playwright's browser download:
+
+```sh
+node scripts/ui-capture/capture.mjs --out /tmp/packet --runtime native \
+  --metabase-jar ~/.local/share/sm-metabase-preview/metabase-0.65.3.jar \
+  --java ~/.local/share/sm-metabase-preview/temurin-21.jdk/Contents/Home/bin/java \
+  --pg-bin /opt/homebrew/opt/postgresql@17/bin --chrome --viewport desktop --theme light
+```
+
+### Preview on warehouse rows
+
+`--bq` fills each card with its installed question's own result: the SQL `verify-sql.mjs`
+compiles, run read-only through your own `bq` login for one store and the dates you give, each
+query capped at `--max-bytes` (default 200 MiB) and `--max-rows` rows (default 2,000). It takes
+`verify-sql.mjs`'s `--project`, `--dataset`, `--metadata-dataset`, `--experimental-dataset`,
+`--store`, `--from`, `--to`, `--channel`, `--set` and `--only`, and the Date filter shows that range.
+With `--only`, the questions it names read the warehouse and every other card keeps its synthetic rows:
+
+```sh
+node scripts/ui-capture/capture.mjs --out /tmp/packet --runtime native ... \
+  --bq --project sm-democo --dataset sm_transformed_v2 --store democo \
+  --from 2026-11-01 --to 2026-11-30 --routes attribution-health,model-analysis \
+  --only mta_health,mta_sources,mta_model_totals,mta_depth,mta_models
+```
+
+Use it to design against real numbers. The rows are kept in memory and in the preview's own
+database, removed on exit, and the packet is a local folder. Use the demo warehouse by default.
+A maintainer authorized to read a customer's warehouse may preview it the same way, read-only,
+with no service-account keys or IAM changes; keep that packet on your machine and never put its
+screenshots or numbers in an issue or pull request (see Screenshots and data).
+
 Run `uv run --script tests/test_installed_sql.py` to check the installed questions on synthetic
 warehouse rows. This CI job expands the installer's metric snippets and uses SQLGlot and DuckDB
 locally. It checks period ordering and comparison values, plus table settings and capture fields
