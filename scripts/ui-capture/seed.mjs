@@ -13,21 +13,32 @@ function literal(value, type) {
   return (type ? type + ' ' : '') + "'" + value.replaceAll("'", "''") + "'";
 }
 
-function sampleQuery(key) {
-  const records = rows[key];
+/**
+ * A question's result set as PostgreSQL. `types` (column to PostgreSQL type, from a warehouse
+ * run) casts each column; without it, the synthetic rows' literals and emptyTypes decide.
+ */
+function sampleQuery(records, types) {
   if (!records.length) {
-    const columns = Object.entries(emptyTypes[key]).map(([name, type]) => 'NULL::' + type + ' AS ' + quote(name));
+    const columns = Object.entries(types).map(([name, type]) => 'NULL::' + type + ' AS ' + quote(name));
     return 'SELECT ' + columns.join(', ') + ' WHERE FALSE';
   }
   const columns = Object.keys(records[0]);
   const typeOf = key => [['DATE', isoDate], ['TIMESTAMPTZ', isoTime]]
     .find(([, pattern]) => records.every(row => row[key] == null || pattern.test(row[key])))?.[0];
-  const types = Object.fromEntries(columns.map(key => [key, typeOf(key)]));
-  const values = records.map(record => '(' + columns.map(key => literal(record[key], types[key])).join(', ') + ')');
-  return 'SELECT * FROM (VALUES ' + values.join(',\n') + ') AS fixture(' + columns.map(quote).join(', ') + ')';
+  const literalTypes = Object.fromEntries(columns.map(key => [key, typeOf(key)]));
+  const values = records.map(record => '(' + columns.map(key => literal(record[key], literalTypes[key])).join(', ') + ')');
+  const select = types ? columns.map(name => 'CAST(' + quote(name) + ' AS ' + types[name] + ') AS ' + quote(name)).join(', ') : '*';
+  return 'SELECT ' + select + ' FROM (VALUES ' + values.join(',\n') + ') AS fixture(' + columns.map(quote).join(', ') + ')';
 }
 
-export async function seed(origin, password) {
+/**
+ * Installs the foundation dashboards into a new Metabase at `origin`, reading the fixture
+ * PostgreSQL on loopback at `port`. `data` replaces the synthetic rows with a warehouse run's
+ * rows and column types; `dateRange` is the Date filter's default.
+ */
+export async function seed(origin, password, {port = 5432, data = null, dateRange = '2026-10-01~2026-10-28'} = {}) {
+  // Warehouse rows replace the synthetic rows for the questions they cover.
+  const results = {...rows, ...data?.rows};
   let session;
   const api = async (method, path, body) => {
     const response = await fetch(origin + '/api/' + path, {method, headers: {'Content-Type': 'application/json',
@@ -43,7 +54,7 @@ export async function seed(origin, password) {
   session = (await api('POST', 'setup', {token, prefs: {site_name: 'Foundation fixture', allow_tracking: false},
     user: {first_name: 'Sample', last_name: 'Viewer', email: 'viewer@example.test', password: 'Sample-' + randomUUID()}})).id;
   const database = await api('POST', 'database', {engine: 'postgres', name: 'Visual fixture',
-    details: {host: '127.0.0.1', port: 5432, dbname: 'postgres', user: 'postgres', password, ssl: false}});
+    details: {host: '127.0.0.1', port, dbname: 'postgres', user: 'postgres', password, ssl: false}});
   let sampleTable;
   for (let attempt = 0; attempt < 30 && !sampleTable; attempt++) {
     const {tables} = await api('GET', 'database/' + database.id + '/metadata');
@@ -73,18 +84,19 @@ export async function seed(origin, password) {
       const clauses = [];
       for (const [name, tag] of Object.entries(tags)) {
         if (tag.type === 'dimension') {
-          const field = ['date', 'today'].includes(name) ? 'day' : name === 'store' ? 'store_id' : 'label';
+          // Every date filter (Date, Today) needs a date column; a text column fails its comparison.
+          const field = tag['widget-type']?.startsWith('date/') ? 'day' : name === 'store' ? 'store_id' : 'label';
           tag.dimension = ['field', sampleTable.fields.find(f => f.name === field).id, null];
           delete tag.alias; // Seed questions read filter_values rather than the warehouse calendar CTE.
           if (name === 'store' && (recipe.key === 'module_availability' || recipe.coverageTables)) {
             clauses.push('[[AND EXISTS (SELECT 1 FROM filter_values WHERE {{store}} AND filter_values.store_id = sample_rows.sm_store_id)]]');
-          } else if (name === 'store' && rows.module_availability.some(row => row.availability !== 'Available' && (row.table_name === recipe.table || Object.hasOwn(recipe.requires || {}, row.table_name)))) {
+          } else if (name === 'store' && results.module_availability.some(row => row.availability !== 'Available' && (row.table_name === recipe.table || Object.hasOwn(recipe.requires || {}, row.table_name)))) {
             // Each populated commerce result is from store-1; the second store exercises missing-source UX.
             clauses.push("[[AND EXISTS (SELECT 1 FROM filter_values WHERE {{store}} AND store_id = 'store-1')]]");
           } else clauses.push('[[AND (TRUE OR EXISTS (SELECT 1 FROM ' + quote(sampleTable.name) + ' WHERE {{' + name + '}}))]]');
         } else clauses.push('[[AND (TRUE OR CAST({{' + name + '}} AS text) IS NULL)]]');
       }
-      native.query = 'SELECT * FROM (' + sampleQuery(recipe.key) + ') AS sample_rows WHERE TRUE\n' + clauses.join('\n');
+      native.query = 'SELECT * FROM (' + sampleQuery(results[recipe.key], data?.types[recipe.key] ?? (results[recipe.key].length ? null : emptyTypes[recipe.key])) + ') AS sample_rows WHERE TRUE\n' + clauses.join('\n');
       native['template-tags'] = tags;
       const card = await api('POST', 'card', body);
       if (key === 'question:kpis') {
@@ -93,12 +105,12 @@ export async function seed(origin, password) {
       }
       ids.set(key, card.id);
       cards.set(key, body);
-      if (!rows[recipe.key].length) emptySamples.add(card.id);
+      if (!results[recipe.key].length) emptySamples.add(card.id);
     }
     for (const node of dashboardNodes) {
       const {layout, cards: placements} = node.body(ids);
       const date = layout.parameters.find(parameter => parameter.id === 'date');
-      if (date) date.default = '2026-10-01~2026-10-28';
+      if (date) date.default = dateRange;
       const dashboard = await api('POST', 'dashboard', {name: layout.name, parameters: layout.parameters});
       const tabs = layout.tabs.map((name, i) => ({id: -(i + 1), name, position: i}));
       await api('PUT', 'dashboard/' + dashboard.id, {tabs, parameters: layout.parameters,
