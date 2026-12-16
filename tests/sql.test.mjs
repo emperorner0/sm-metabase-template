@@ -277,3 +277,9 @@ test('cohorts read their own acquisition sales channel, never the shared Channel
   assert.match(sql.retention, /FORMAT_DATE\('%B %Y', cohort_month\), ' · ',/);
   assert.match(sql.retention, /IF\(\(SELECT COUNT\(DISTINCT sm_store_id\) FROM store_cells\) > 1, CONCAT\(' · ', sm_store_id\), ''\)\) AS cohort/);
 });
+
+test('journey depth sorts by its integer count, not the label that shares its name', () => {
+  // BigQuery reads an unqualified distinct_values in ORDER BY as the text label, so 10 or more would
+  // sort before 2. DuckDB reads it as the column, so tests/test_installed_sql.py cannot catch this.
+  assert.match(sql.mta_depth, /ORDER BY MIN\(mta_selected\.distinct_values\)\s*$/);
+});
