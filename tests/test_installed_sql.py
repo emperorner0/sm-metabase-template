@@ -1733,6 +1733,39 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([(r["channel"],r["first_credit"],r["last_credit"]) for r in result],
                          [("Closer",0,108),("Other channels",3,0)])
 
+    def test_mta_depth_sorts_by_count_and_keeps_zero_count_journeys_at_minimum_one(self):
+        # Every struct carries all six dimensions, as the published table does, each with the same value.
+        # Each journey is one touch and one purchase row with its distinct-value count.
+        def dims(value, plural=False):
+            names = ["marketing_channels", "ads", "campaigns", "ad_groups", "landing_pages", "email_sms"] if plural \
+                else ["marketing_channel", "ad", "campaign", "ad_group", "landing_page", "email_sms"]
+            return "struct_pack(" + ", ".join(f"{n} := {value}" for n in names) + ")"
+        self.db.execute(f"""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT 'a' sm_store_id, k purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+            IF(purchase,'purchase','visit') sm_event_name, 100::decimal(18,2) purchase_order_revenue,
+            {dims("IF(purchase, NULL, 'Paid')")} dimension_value,
+            {dims("IF(purchase, 0, 100)::decimal(18,2)")} first_touch_revenue_impact,
+            {dims("IF(purchase, 0, 100)::decimal(18,2)")} last_touch_revenue_impact,
+            {dims("IF(purchase, 0, 100)::double")} linear_revenue_impact,
+            {dims("IF(purchase, 0, 1)")} first_touch_conversion_impact,
+            {dims("IF(purchase, 0, 1)")} last_touch_conversion_impact,
+            {dims("IF(purchase, 0, 1)::double")} linear_conversion_impact,
+            {dims("true", plural=True)} sm_is_purchase_attributable_by,
+            {dims("n", plural=True)} unique_dimension_value_count,
+            {dims("1")} days_to_conversion
+          FROM (VALUES (1,0),(2,2),(3,10),(4,11),(5,3)) j(k,n) CROSS JOIN (VALUES (true),(false)) rows(purchase)
+        """)
+        scope = dict(store="sm_store_id='a'", mta_dimension="'marketing_channel'",
+                     date="CAST(purchase_local_datetime AS DATE) = DATE '2020-10-12'")
+        depth = query(self.db, "mta_depth", mta_min_values="1", **scope)
+        # Text order would put 10 or more before 2.
+        self.assertEqual([(r["distinct_values"], r["purchases"]) for r in depth],
+                         [("0", 1), ("2", 1), ("3", 1), ("10 or more", 2)])
+        self.assertEqual([r["distinct_values"] for r in query(self.db, "mta_depth", mta_min_values="3", **scope)],
+                         ["3", "10 or more"])
+
     def test_attribution_keeps_missing_conflicting_and_duplicate_evidence(self):
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.obt_orders AS

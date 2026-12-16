@@ -247,7 +247,7 @@ test('the full foundation reuses questions and maps only each question\'s actual
   const dashboard = m.dashboards.get(installed.ids['dashboard:foundation']);
   // The commerce tabs follow the summary, so they show in the tab bar at desktop width.
   assert.deepEqual(dashboard.tabs.map(t => t.name), ['Overview', 'Business review', 'Subscriptions', 'Fulfillment', 'Inventory', 'Customer service',
-    'Attribution', 'Performance tables', 'All stores', 'Paid marketing', 'Creatives', 'Products', 'Retention', 'Geography', 'Orders', 'Data']);
+    'Attribution', 'Attribution health', 'Model analysis', 'Ad creatives', 'Days to conversion', 'Performance tables', 'All stores', 'Paid marketing', 'Creatives', 'Products', 'Retention', 'Geography', 'Orders', 'Data']);
   const placed = dashboards().filter(d => d.combined !== false && d.key !== 'dashboard:live').flatMap(d => d.cards).length;
   assert.equal(dashboard.dashcards.length, placed);
   assert.equal(new Set(dashboard.dashcards.map(c => c.card_id)).size, placed);
