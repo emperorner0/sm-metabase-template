@@ -1261,7 +1261,7 @@ class InstalledSql(unittest.TestCase):
                           team["responses"], team["csat_response_rate"]), (4, 1, 0.8, 25.0, 3, 75.0))
         [day] = query(self.db, "closed_tickets", date=closed_day)
         self.assertEqual(day["closed_count"], team["closed_count"])
-        created_day = "CAST(ticket_created_at_local_datetime AS DATE) = DATE '2020-10-13'"
+        created_day = "selected_calendar.date = DATE '2020-10-13'"
         self.assertEqual(query(self.db, "undated_closures", date=created_day), [{"undated_closed": 1}])
 
     def test_spam_is_never_support_work(self):
@@ -1280,7 +1280,7 @@ class InstalledSql(unittest.TestCase):
         """)
         self.assertEqual({r["ticket_id"] for r in query(self.db, "customer_service")}, {"real", "unknown"})
         self.assertEqual({r["backlog_total"] for r in query(self.db, "service_age")}, {2})
-        created = "CAST(ticket_created_at_local_datetime AS DATE) = DATE '2020-10-12'"
+        created = "selected_calendar.date = DATE '2020-10-12'"
         self.assertEqual([r["tickets_received"] for r in query(self.db, "ticket_arrivals", date=created)], [2])
         [reply] = query(self.db, "first_reply", date="selected_calendar.date = DATE '2020-10-12'")
         self.assertEqual((reply["opened_count"], reply["replied_count"]), (2, 0))
@@ -1367,7 +1367,7 @@ class InstalledSql(unittest.TestCase):
                        ('utc','next','2020-11-02 07:59:59Z','2020-11-02'),
                        ('west','after','2020-11-02 08:00:00Z','2020-11-02')) t(store,id,created,signup)
         """)
-        rows = query(self.db, "subscription_list", date="subscription_created_date = DATE '2020-11-01'")
+        rows = query(self.db, "subscription_list", date="selected_calendar.date = DATE '2020-11-01'")
         self.assertEqual([row["subscription_id"] for row in rows], ["last", "first"])
 
     def test_us_region_names_and_postal_codes_collapse_only_within_the_us(self):
@@ -1678,7 +1678,7 @@ class InstalledSql(unittest.TestCase):
         for changed in (dict(journey_cohort="'Repeat recurring'"), dict(store="sm_store_id='b'"), dict(date="FALSE")):
             self.assertEqual(query(self.db, "journey_order", **(selected | changed)), [])
         self.assertEqual(len(query(self.db, "order_attribution", order="1", store="sm_store_id='a'",
-                                   date="CAST(order_processed_at_local_datetime AS DATE) = DATE '2020-10-12'")), 3)
+                                   date="selected_calendar.date = DATE '2020-10-12'")), 3)
         self.assertEqual(sum(r["orders"] for r in query(self.db,"journey_health",journey_cohort="'All online'")),3)
 
     def test_paid_attribution_distinguishes_placements_and_combines_days(self):
@@ -2018,6 +2018,158 @@ class PeriodCover(unittest.TestCase):
         kept = {str(row["day"])[:10]: row["kept"] for row in run(self.db, parse_one(inline_with_expressions(sql), read="bigquery"))}
         # 28 days keep the 28 before them and leave out a far earlier year.
         self.assertEqual(kept, {"2023-03-09": True, "2023-02-09": True, "2022-06-01": False, "2020-03-10": False})
+
+
+class LocalDayCover(unittest.TestCase):
+    """local_day_cover keeps every UTC day a selected store-local day can fall on, so the partitions it
+    prunes never hold one of its records, and leaves out the rest."""
+
+    def test_the_cover_keeps_the_utc_days_either_side_and_no_other(self):
+        db = duckdb.connect()
+        self.addCleanup(db.close)
+        sql = ("SELECT day, WITH(source_date AS day,\n" + (ROOT / "foundation/sql/include/local_day_cover.sql").read_text()
+               + ") AS kept\nFROM UNNEST(GENERATE_DATE_ARRAY(DATE '2023-03-07', DATE '2023-03-13')) AS day")
+        sql = sql.replace("{{date}}", "selected_calendar.date BETWEEN DATE '2023-03-09' AND DATE '2023-03-10'")
+        kept = {str(row["day"])[:10]: row["kept"] for row in run(db, parse_one(inline_with_expressions(sql), read="bigquery"))}
+        self.assertEqual(kept, {"2023-03-07": False, "2023-03-08": True, "2023-03-09": True, "2023-03-10": True,
+                                "2023-03-11": True, "2023-03-12": False, "2023-03-13": False})
+
+
+# The columns BigQuery can skip a history table's data by, as reporting_queries lays each out: a
+# partitioned table's partition column, or the columns after the store an unpartitioned table is
+# clustered by. Clustering a partitioned table skips nothing here: a customer's monthly partitions are
+# far under the 64 MB BigQuery needs before clustering prunes. A read bounds one of them or reads the
+# whole history. A table not listed holds current state (stores, inventory positions, creative assets,
+# the data dictionary), or is too small to bound: rpt_subscriptions_performance_daily holds under 1 MB
+# on every warehouse (2026-12-15), and BigQuery bills a query at least 10 MB.
+BOUNDS = {
+    "dim_subscriptions": {"subscription_created_at"},
+    "fct_order_attribution_signals": {"order_processed_at"},
+    "obt_customer_support_tickets": {"ticket_created_at"},
+    "obt_customer_support_ticket_messages": {"message_created_at"},
+    "obt_order_lines": {"order_processed_at_local_datetime"},
+    "obt_orders": {"order_processed_at_local_datetime"},
+    "obt_purchase_journeys_with_mta_models": {"purchase_local_datetime"},
+    "obt_subscription_charges": {"charge_created_at"},
+    "obt_subscriptions": {"subscription_created_at"},
+    "rpt_ad_performance_daily": {"date"},
+    "rpt_executive_summary_daily": {"date"},
+    "rpt_fulfillment_backlog_daily": {"snapshot_date"},
+    "rpt_subscription_signup_cohort_retention": {"cohort_month"},
+    "rpt_support_backlog_daily": {"snapshot_date"},
+    "rpt_shopify_order_fulfillment": {"order_fulfillment_status", "order_created_at"},
+    "rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters":
+        {"acquisition_order_filter_dimension", "sm_order_line_type", "cohort_month"},
+}
+
+
+def unbounded_reads(key):
+    """The history tables a card reads with no bound BigQuery can prune by: a comparison of the
+    bounding column (or a column a subquery derives from it) with constants, in the condition that
+    joins the table or in the WHERE of the SELECT that reads it or of one wrapping it as a subquery."""
+    card = cards[key]
+    aliases = card["aliases"]
+    target = aliases.get("date") or (card["dateColumn"] and f"DATE(`{card['dateColumn']}`)")
+    variables = {"store": "sm_store_id = 'a'", **({"date": f"{target} BETWEEN DATE '2026-11-17' AND DATE '2026-12-14'"} if target else {}),
+                 **({"today": f"{aliases['today']} = DATE '2026-12-15'"} if "today" in aliases else {})}
+    sql = re.sub(r"\[\[(.*?)\]\]", lambda block: block[1] if all(
+        name in variables for name in re.findall(r"\{\{(\w+)\}\}", block[1])) else "", card["query"], flags=re.S)
+    sql = re.sub(r"\{\{(\w+)\}\}", lambda tag: variables.get(tag[1], "NULL"), sql)
+    tree = parse_one(inline_with_expressions(sql), read="bigquery")
+
+    def constant(node):
+        return not node.find(exp.Subquery, exp.Select, exp.Column)
+
+    def bounds(condition, columns):
+        if isinstance(condition, exp.Paren):
+            return bounds(condition.this, columns)
+        if isinstance(condition, exp.And):
+            return bounds(condition.left, columns) or bounds(condition.right, columns)
+        if isinstance(condition, exp.Or):
+            return bounds(condition.left, columns) and bounds(condition.right, columns)
+        subject = lambda node: any(column.name in columns for column in node.find_all(exp.Column))
+        if isinstance(condition, exp.Between):
+            return subject(condition.this) and constant(condition.args["low"]) and constant(condition.args["high"])
+        # The rows with no value sit in one partition of their own.
+        if isinstance(condition, exp.Is) and isinstance(condition.expression, exp.Null):
+            return subject(condition.this)
+        # A list of values bounds; a subquery is planned with the read and does not.
+        if isinstance(condition, exp.In):
+            return (not condition.args.get("query") and bool(condition.expressions) and subject(condition.this)
+                    and all(constant(value) for value in condition.expressions))
+        if isinstance(condition, (exp.EQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
+            return (subject(condition.left) and constant(condition.right)) or (subject(condition.right) and constant(condition.left))
+        return False
+
+    def narrow(select, columns):
+        # A read of the table alone that names only the store and bounding columns (a store's first or
+        # latest day, or whether it has a record) reads those one or two columns of every row: a few
+        # percent of the table. BigQuery bills each read of a table by its own columns and bounds, so it
+        # leaves the question's other reads bounded.
+        return not select.args.get("joins") and {column.name for column in select.find_all(exp.Column)} <= {"sm_store_id", *columns}
+
+    unbounded = set()
+    for table in tree.find_all(exp.Table):
+        columns = BOUNDS.get(table.name)
+        if not columns:
+            continue
+        if isinstance(table.parent, exp.Join) and table.parent.args.get("on") is not None and bounds(table.parent.args["on"], columns):
+            continue
+        select = table.find_ancestor(exp.Select)
+        if narrow(select, columns):
+            continue
+        while select is not None:
+            where = select.args.get("where")
+            if where is not None and bounds(where.this, columns):
+                break
+            # A wrapping query bounds the same rows through the names this one projects them as, unless
+            # this one computes a window: BigQuery reads every row the window spans before the filter.
+            if not isinstance(select.parent, exp.Subquery) or select.find(exp.Window):
+                select = None
+                break
+            columns = {projection.alias_or_name for projection in select.expressions
+                       if not isinstance(projection, exp.Star) and any(
+                           column.name in columns for column in projection.find_all(exp.Column))} | (
+                columns if any(isinstance(projection, exp.Star) for projection in select.expressions) else set())
+            select = select.parent.find_ancestor(exp.Select)
+        if select is None:
+            unbounded.add(table.name)
+    return unbounded
+
+
+class BoundedReads(unittest.TestCase):
+    # The questions that read every partition of a history table, each for a reason the Date filter
+    # cannot bound: current state (open tickets, failed and queued charges, active subscriptions),
+    # events by another date (tickets closed, charges processed, subscriptions ended, any time after
+    # creation), subscriber cohorts, and facts about a store or creative: its latest records (Shopify's
+    # sync time, the data cutoff a wait runs to), and a creative's first spend and latest format,
+    # looked for in the year before the selection. Only a value worked out before the query (a script)
+    # or a table laid out for them bounds these; a script would stop questions being built on them, so
+    # SourceMedium plans the tables (smstack specs/26q4/dashboard-state-tables-spec.md). A read of only
+    # the store and day columns (a store's first day of data, or whether it has a record) is not listed:
+    # see narrow() in unbounded_reads. The list is exact: a new full read fails here, and so does a
+    # listed read that becomes bounded until it leaves.
+    WHOLE_HISTORY_READS = {
+        "billing_queue": ["obt_subscription_charges"], "billing_totals": ["obt_subscription_charges"],
+        "collections": ["obt_subscription_charges"], "first_renewal": ["obt_subscription_charges"],
+        "cohort_value": ["obt_subscription_charges", "obt_subscriptions"], "cancel_reasons": ["obt_subscriptions"],
+        "mrr_exposure": ["dim_subscriptions"], "renewal_stock": ["dim_subscriptions", "obt_subscriptions"],
+        "customer_service": ["obt_customer_support_tickets"], "service_age": ["obt_customer_support_tickets"],
+        "service_age_total": ["obt_customer_support_tickets"], "support_summary": ["obt_customer_support_tickets"],
+        "closed_tickets": ["obt_customer_support_tickets"],
+        "service_quality": ["obt_customer_support_ticket_messages", "obt_customer_support_tickets"],
+        "shopify_updates": ["rpt_shopify_order_fulfillment"],
+        "first_reply": ["obt_customer_support_ticket_messages", "obt_customer_support_tickets"],
+        "shipping_speed": ["rpt_shopify_order_fulfillment"], "shipping_speed_trend": ["rpt_shopify_order_fulfillment"],
+        **{key: ["rpt_ad_performance_daily"] for key in (
+            "creatives", "creative_totals", "creative_roas", "creative_count", "creative_new", "creative_formats",
+            "creative_launches")},
+    }
+
+    def test_every_card_bounds_its_history_reads(self):
+        found = {key: sorted(tables) for key in cards if "presets" not in cards[key] and (tables := unbounded_reads(key))}
+        self.maxDiff = None
+        self.assertEqual(found, self.WHOLE_HISTORY_READS)
 
 
 if __name__ == "__main__":

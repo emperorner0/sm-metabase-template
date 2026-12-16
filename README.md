@@ -263,14 +263,28 @@ because it applies to every question in the instance.
 
 Many questions work out their date window inside the query: the comparison
 period, the latest published day or a settled cutoff. BigQuery skips date
-partitions only for constant dates, so the Products, Geography and paid
-campaign questions also test each row's day against the Date filter shifted back
-to every comparison a selection can have
-(`foundation/sql/include/period_cover.sql`). BigQuery then reads only the
-partitions near the selected dates and their comparisons. On the demo warehouse
-over 28 days, Product explorer reads about 130 MB instead of 1.2 GB. Questions
-that need a creative's earlier spend, a cohort's history or the current
-backlog still read further back: Retention reads about 0.5 GB.
+partitions only for constant dates, so the Overview, Products, Geography, paid
+campaign, Creatives and Stores questions also test each row's day against the
+Date filter shifted back to every comparison a selection can have
+(`foundation/sql/include/period_cover.sql`), and the questions that select
+store-local days from a table laid out by UTC time test the UTC day and the day
+either side (`foundation/sql/include/local_day_cover.sql`). BigQuery then reads
+only the partitions near the selected dates and their comparisons. On the demo
+warehouse over 28 days, Product explorer reads about 130 MB instead of 1.2 GB.
+Both are plain SQL, so a question can still be built on any of them.
+
+Some questions still read their tables' whole history, because the Date filter
+cannot bound what they show: open tickets and subscriptions, failed and queued
+charges, tickets closed or charges processed long after creation, subscriber
+cohorts, a store's latest records (Shopify's sync time, and the data cutoff that
+first-reply and shipping times run to) and a creative's first spend and latest
+format. `WHOLE_HISTORY_READS` in `tests/test_installed_sql.py` lists them;
+SourceMedium plans tables laid out for them. Others read only the store and day
+columns of every row, to find a store's first day of data (which the Overview
+comparisons check) or whether it has any record (which tells a clear queue from
+a missing source). On the demo warehouse over 28 days, Creatives reads about
+155 MB and Retention about 0.5 GB; once SourceMedium clusters the cohort table
+by store and segment, a Retention card reads 25 to 35 MB.
 
 BigQuery answers a repeated query from its result cache, reading and billing
 nothing, until a table the query reads changes, so a cached answer is never out

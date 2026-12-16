@@ -7,6 +7,9 @@ published_days AS (
   FROM summary_comparison periods
   JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
+    AND WITH(source_date AS `DATASET.rpt_executive_summary_daily`.date,
+-- @include period_cover
+    )
   WHERE TRUE [[AND {{store}}]]
 ),
 daily AS (

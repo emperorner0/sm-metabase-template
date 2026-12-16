@@ -41,6 +41,21 @@ Edit `foundation/sql/<key>.sql`. Keep the rules the checks enforce:
   include `selected_period`, and set `dateAlias: 'selected_calendar.date'` on
   the question. Read `selected` and `periods` through joins: BigQuery cannot
   de-correlate a subquery over them.
+- Bound every read of a date-partitioned table by its partition column, so a
+  question reads the days it shows rather than the table's whole history.
+  BigQuery skips partitions only for constant values, never for dates the same
+  query computes, so test the column against the Date filter itself: join a
+  table to its periods with `AND WITH(source_date AS <its day>, <include
+  period_cover>)`, and read store-local days from a table laid out by UTC time
+  with `local_day_cover` on the UTC day. Both stay plain SQL, so a question
+  can be built on the result. BigQuery bills each read of a table by its own
+  columns and bounds, but a dry run's estimate can count a table's columns over
+  the widest bound among its reads, so measure a change with a real run.
+  `tests/test_installed_sql.py` lists each history table's bounding columns and
+  fails on a read of one that is not bounded, unless the read names only the
+  store and bounding columns (a store's first day of data, or whether it has a
+  record); add a new history table there. The reads the Date filter cannot bound
+  are listed by question in `WHOLE_HISTORY_READS`, with why.
 - On `rpt_executive_summary_daily`, wrap order measures (revenue, discounts,
   refunds, order counts, new and repeat orders) in the valid-channel test, as
   the existing files do. Spend and sessions count every row.
