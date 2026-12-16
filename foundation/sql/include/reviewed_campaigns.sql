@@ -21,6 +21,9 @@ SELECT
   source_system
 FROM period_ranges periods
 JOIN `DATASET.rpt_ad_performance_daily` ON `DATASET.rpt_ad_performance_daily`.date BETWEEN periods.range_start AND periods.range_end
+  AND WITH(source_date AS `DATASET.rpt_ad_performance_daily`.date,
+-- @include period_cover
+  )
 WHERE ad_campaign_id IS NOT NULL
   AND periods.position IN (1,2) [[AND {{ad_platform}}]] [[AND {{store}}]] [[AND {{campaign}}]] [[AND {{campaign_id}}]] [[AND {{ad_set}}]] [[AND {{ad}}]]
 GROUP BY source_system, ad_account_id, ad_campaign_id, periods.position

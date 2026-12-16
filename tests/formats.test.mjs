@@ -64,7 +64,7 @@ test('metric cards carry the catalog\'s unit under the column Metabase names', (
 });
 
 test('every Core native output is a catalog metric, a declared unit or a dimension, and formats from it', () => {
-  const types = new Set(['STRING', 'BYTES', 'INT64', 'FLOAT64', 'NUMERIC', 'BIGNUMERIC', 'DATE', 'DATETIME', 'TIMESTAMP', 'BOOL']);
+  const types = new Set(['STRING', 'BYTES', 'INT64', 'FLOAT64', 'NUMERIC', 'BIGNUMERIC', 'DATE', 'DATETIME', 'TIMESTAMP', 'BOOL', 'STRUCT']);
   // Live reader outputs and precision come from live-data-v1, checked in live.test.mjs.
   for (const recipe of recipes.filter(recipe => !recipe.live)) {
     const aliases = outputAliases(sql[recipe.key]).filter(a => !types.has(a));

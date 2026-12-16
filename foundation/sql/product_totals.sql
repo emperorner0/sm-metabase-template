@@ -9,6 +9,9 @@ totals AS (
   FROM product_days periods
   JOIN `DATASET.obt_order_lines`
     ON DATE(`DATASET.obt_order_lines`.order_processed_at_local_datetime) = periods.included_date
+    AND WITH(source_date AS DATE(`DATASET.obt_order_lines`.order_processed_at_local_datetime),
+-- @include period_cover
+    )
   WHERE is_order_sm_valid = TRUE [[AND {{channel}}]] [[AND {{store}}]]
   GROUP BY periods.position, periods.start_date
 )

@@ -8,7 +8,7 @@ import json
 import re
 import subprocess
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -27,21 +27,88 @@ params = {"date": "date BETWEEN DATE '2020-10-12' AND DATE '2020-10-13'",
           "cohort_age": "'1'", "grain": "'day'", "compare": "'previous'", "compare2": "'last_year'"}
 
 
+def sql_code(sql, start=0):
+    """The index of each character of `sql` from `start` that is SQL, not a quoted string or
+    identifier or a comment."""
+    i = start
+    while i < len(sql):
+        if (quote := sql[i]) in "'\"`":
+            i = sql.index(quote, i + 1)
+            while sql[i - 1] == "\\":
+                i = sql.index(quote, i + 1)
+        elif sql.startswith("--", i):
+            i = sql.find("\n", i)
+            if i < 0:
+                return
+        else:
+            yield i
+        i += 1
+
+
+def sub_code(pattern, replacement, sql):
+    """re.sub on the SQL of `sql`, leaving string literals and comments as they are."""
+    code = set(sql_code(sql))
+    return re.sub(pattern, lambda match: replacement if match.start() in code else match[0], sql)
+
+
+def inline_with_expressions(sql):
+    """Write out GoogleSQL's WITH(name AS value, ..., result) expressions, which sqlglot and DuckDB
+    lack. A binding only names its value, so the value in parentheses stands for each later use of
+    the name; a one-field STRUCT binding stands for name.field."""
+    while (begin := next((i for i in sql_code(sql) if sql.startswith("WITH(", i)
+                          and not re.match(r"\w", sql[i - 1:i])), None)) is not None:
+        parts, depth, start = [], 1, begin + len("WITH(")
+        for i in sql_code(sql, start):
+            if sql[i] == "(":
+                depth += 1
+            elif sql[i] == ")":
+                depth -= 1
+                if not depth:
+                    break
+            elif sql[i] == "," and depth == 1:
+                parts.append(sql[start:i])
+                start = i + 1
+        parts.append(sql[start:i])
+        for n, binding in enumerate(parts[:-1]):
+            name, value = re.fullmatch(r"\s*(\w+)\s+AS\s+(.*?)\s*", binding, re.S).groups()
+            field = re.fullmatch(r"STRUCT\((.*)\s+AS\s+(\w+)\)", value, re.S)
+            use, value = (rf"(?<![\w.]){name}\.{field[2]}(?!\w)", field[1]) if field else (rf"(?<![\w.]){name}(?!\w)", value)
+            parts[n + 1:] = [sub_code(use, f"({value})", part) for part in parts[n + 1:]]
+        sql = sql[:begin] + f"({parts[-1]})" + sql[i + 1:]
+    return sql
+
+
 def statement(key, *, projection_only=False, zone=None, **filters):
+    card = (zoned_cards(zone) if zone else cards)[key]
     variables = params | filters
+    if card["dateAlias"]:
+        # Metabase writes the Date filter on the card's alias; the test values write it on date.
+        variables["date"] = re.sub(r"(?<![\w.])date(?![\w(])", card["dateAlias"], variables["date"])
     def optional(block):
         names = re.findall(r"\{\{(\w+)\}\}", block[1])
         return block[1] if all(name in variables for name in names) else ""
 
-    sql = re.sub(r"\[\[(.*?)\]\]", optional, (zoned_cards(zone) if zone else cards)[key]["query"], flags=re.S)
+    sql = re.sub(r"\[\[(.*?)\]\]", optional, card["query"], flags=re.S)
     def variable(tag):
         return variables.get(tag[1], "NULL") if projection_only else variables[tag[1]]
 
     sql = re.sub(r"\{\{(\w+)\}\}", variable, sql)
-    return parse_one(sql, read="bigquery")
+    return parse_one(inline_with_expressions(sql), read="bigquery")
+
+
+# SAFE.DATE(timestamp, zone): the day in a zone BigQuery knows, else NULL.
+SAFE_DATE = """
+  CREATE MACRO bq_safe_date(ts, zone) AS (
+    CAST(timezone(IF(zone IN (SELECT name FROM pg_timezone_names()), zone, NULL), ts) AS DATE)
+  )"""
 
 
 def query(db, key, *, clock=None, zone=None, **filters):
+    return run(db, statement(key, zone=zone, **filters), clock=clock)
+
+
+def run(db, tree, *, clock=None):
+    """Execute a parsed GoogleSQL statement in DuckDB, with CURRENT_DATE and CURRENT_TIMESTAMP at `clock`."""
     # DuckDB starts weeks on Monday and uses printf for percent-style formats. Its ARRAY_AGG takes
     # no IGNORE NULLS or LIMIT, so the newest value with one leads a filtered, ordered list instead.
     def duckdb_syntax(node):
@@ -65,7 +132,6 @@ def query(db, key, *, clock=None, zone=None, **filters):
             return exp.cast(shifted, "DATE")
         return node
 
-    tree = statement(key, zone=zone, **filters)
     if clock:
         # The clock is a UTC instant; CURRENT_DATE() is its UTC day, and CURRENT_DATE(zone) its day in
         # that zone, as in BigQuery.
@@ -84,10 +150,8 @@ class InstalledSql(unittest.TestCase):
     def setUp(self):
         self.db = duckdb.connect()
         self.addCleanup(self.db.close)
+        self.db.execute(SAFE_DATE)
         self.db.execute("""
-          CREATE MACRO bq_safe_date(ts, zone) AS (
-            CAST(timezone(IF(zone IN (SELECT name FROM pg_timezone_names()), zone, NULL), ts) AS DATE)
-          );
           CREATE SCHEMA tenant_sm_transformed_v2;
           CREATE TABLE tenant_sm_transformed_v2.dim_stores(sm_store_id VARCHAR, store_timezone VARCHAR);
           CREATE TABLE tenant_sm_transformed_v2.rpt_executive_summary_daily AS
@@ -1875,6 +1939,71 @@ class InstalledSql(unittest.TestCase):
                 projection = set(columns)
                 self.assertFalse(set(card["configured"]) - projection, f"{key}: table setting outside final projection")
                 self.assertEqual(set(card["fixture"]), projection, f"{key}: fixture differs from final projection")
+
+
+class PeriodCover(unittest.TestCase):
+    """period_cover keeps every day periods puts in the selection or a comparison, whatever the
+    selection and comparisons, so the partitions it prunes never hold one of their rows."""
+    include = staticmethod(lambda name: (ROOT / "foundation/sql/include" / f"{name}.sql").read_text())
+
+    def setUp(self):
+        self.db = duckdb.connect()
+        self.addCleanup(self.db.close)
+        self.db.execute(SAFE_DATE)
+
+    def dropped(self, requested, selected, compare, compare2, clock=None):
+        """The days of each period the cover leaves out. `requested` is the Date filter, which the
+        cover reads; `selected` is the period periods compares, the requested one or, in progress,
+        shorter. A clock day puts a period ending within two days of it in progress."""
+        sql = (f"WITH selected AS (SELECT DATE '{selected[0]}' AS start_date, DATE '{selected[1]}' AS end_date,"
+               " FALSE AS has_gaps),\n" + self.include("periods") + "\n"
+               "kept AS (SELECT position, day, WITH(source_date AS day,\n" + self.include("period_cover") + ") AS kept\n"
+               "  FROM periods, UNNEST(GENERATE_DATE_ARRAY(start_date, end_date)) AS day)\n"
+               "SELECT position, day FROM kept WHERE kept IS NOT TRUE ORDER BY position, day")
+        variables = {"date": f"selected_calendar.date BETWEEN DATE '{requested[0]}' AND DATE '{requested[1]}'",
+                     "compare": compare, "compare2": compare2}
+        sql = re.sub(r"\{\{(\w+)\}\}", lambda tag: variables[tag[1]], sql).replace("REPORTING_TIME_ZONE", "UTC")
+        rows = run(self.db, parse_one(inline_with_expressions(sql), read="bigquery"),
+                   clock=clock and f"{clock}T12:00:00Z")
+        return [(row["position"], str(row["day"])[:10]) for row in rows]
+
+    def test_the_cover_keeps_every_period_day(self):
+        day = timedelta(days=1)
+        cases = []
+        # Rolling selections: every length to 80 days, and each side of the cover's doubling steps.
+        start = date(2023, 3, 10)
+        for days in [*range(1, 81), *(2 ** power + step for power in range(7, 14) for step in (-1, 0, 1)), 365, 366, 400, 730]:
+            cases.append(((start, start + (days - 1) * day), None))
+        # Calendar periods in a leap year and the year after it: whole, to date (ending two days before
+        # the clock), and still in progress (requested whole, compared through yesterday).
+        for year in (2024, 2025):
+            for month in range(1, 13):
+                first = date(year, month, 1)
+                last = (first + 32 * day).replace(day=1) - day
+                cases += [((first, last), None), ((first, first + 14 * day), first + 16 * day), ((first, last), first + 16 * day)]
+            for quarter in (1, 4, 7, 10):
+                first = date(year, quarter, 1)
+                last = (first + 95 * day).replace(day=1) - day
+                cases += [((first, last), None), ((first, first + 40 * day), first + 42 * day), ((first, last), first + 42 * day)]
+            whole = (date(year, 1, 1), date(year, 12, 31))
+            cases += [(whole, None), ((whole[0], date(year, 2, 28)), date(year, 3, 2)), (whole, date(year, 3, 2))]
+        cases += [((date(2024, 2, 29), date(2024, 2, 29)), None), ((date(2025, 3, 31), date(2025, 3, 31)), None),
+                  ((start, start + 27 * day), start + 25 * day)]
+        for requested, clock in cases:
+            # A period in progress ends yesterday, short of its requested end (selected_period).
+            selected = (requested[0], min(requested[1], clock - day)) if clock else requested
+            for compare, compare2 in (("'previous'", "'weekday'"), ("'year'", "'last_year'")):
+                with self.subTest(requested=requested, clock=clock, compare=compare, compare2=compare2):
+                    self.assertEqual(self.dropped(requested, selected, compare, compare2, clock), [])
+
+    def test_the_cover_leaves_out_days_no_period_can_reach(self):
+        # Without this, a cover that kept every day would pass the test above and prune nothing.
+        sql = ("SELECT day, WITH(source_date AS day,\n" + self.include("period_cover") + ") AS kept\n"
+               "FROM UNNEST([DATE '2023-03-09', DATE '2023-02-09', DATE '2022-06-01', DATE '2020-03-10']) AS day")
+        sql = sql.replace("{{date}}", "selected_calendar.date BETWEEN DATE '2023-03-10' AND DATE '2023-04-06'")
+        kept = {str(row["day"])[:10]: row["kept"] for row in run(self.db, parse_one(inline_with_expressions(sql), read="bigquery"))}
+        # 28 days keep the 28 before them and leave out a far earlier year.
+        self.assertEqual(kept, {"2023-03-09": True, "2023-02-09": True, "2022-06-01": False, "2020-03-10": False})
 
 
 if __name__ == "__main__":
