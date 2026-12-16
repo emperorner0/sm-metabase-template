@@ -249,15 +249,15 @@ install.
 
 ### Time zone
 
-The questions close periods in the reporting store's time zone (UTC when there
-is no single reporting store): a period still in progress runs through
-yesterday there. Metabase resolves relative Date filters (Today, Last 30 days,
-This month) in its own report time zone, which is the server's until an
-administrator sets one. When the two differ, the plan lists a `report-timezone`
-entry under `settings` with the recommended zone. Set **Admin settings >
-Localization > Report timezone** to it, then plan again. The installer reads
-this setting but does not change it, because it applies to every question in
-the instance.
+Metabase resolves relative Date filters (Today, Last 30 days, This month) in
+its own report time zone, which is the server's until an administrator sets
+one, and the period questions take today from it too: a period still in
+progress runs through yesterday there. Other questions use the reporting
+store's time zone (UTC when there is no single reporting store). When the two
+differ, the plan lists a `report-timezone` entry under `settings` with the
+recommended zone. Set **Admin settings > Localization > Report timezone** to it,
+then plan again. The installer reads this setting but does not change it,
+because it applies to every question in the instance.
 
 ### Query cost
 
@@ -270,9 +270,19 @@ to every comparison a selection can have
 partitions near the selected dates and their comparisons. On the demo warehouse
 over 28 days, Product explorer reads about 130 MB instead of 1.2 GB. Questions
 that need a creative's earlier spend, a cohort's history or the current
-backlog still read further back: Retention reads about 0.5 GB. Metabase query caching
+backlog still read further back: Retention reads about 0.5 GB.
+
+BigQuery answers a repeated query from its result cache, reading and billing
+nothing, until a table the query reads changes, so a cached answer is never out
+of date. It never caches a query that reads the clock, so the period questions
+take today from a Today filter Metabase fills in instead of `CURRENT_DATE`.
+Dashboards use its default without showing it; a question opened on its own
+shows it, set to Today. Worklists, cohorts, stock cover and Today (Live) still
+read the clock. On the demo warehouse a repeated period question returns in
+about 0.3 seconds instead of 1.6. Metabase query caching
 ([Metabase caching](https://www.metabase.com/docs/latest/configuring-metabase/caching))
-serves repeat views without running them again. Keep Today (Live) uncached.
+also serves repeat views, with answers up to its cache duration old. Keep Today
+(Live) uncached.
 
 ## Refresh, upgrade and undo
 

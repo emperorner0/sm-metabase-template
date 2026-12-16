@@ -35,7 +35,7 @@ const paidMetrics = {
 const campaignMetrics = {...paidMetrics, cost_per_click: ['total_ad_spend', 'total_ad_clicks']};
 const pick = (metrics, ...aliases) => Object.fromEntries(aliases.map(alias => [alias, metrics[alias]]));
 
-const SUMMARY = 'rpt_executive_summary_daily';
+export const SUMMARY = 'rpt_executive_summary_daily';
 const ADS = 'rpt_ad_performance_daily';
 const ASSETS = 'rpt_ad_creative_assets';
 const ORDERS = 'obt_orders';

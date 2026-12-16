@@ -46,7 +46,7 @@ const install = {dataset: values.dataset, metadataDataset: values['metadata-data
 
 /**
  * The SQL Metabase sends for one installed question: a field filter becomes a predicate on its
- * column (the Date filter on its `dateAlias` when it has one), a value filter becomes a literal,
+ * column (the Date filter on its `dateAlias` when it has one, Today on its alias), a value filter becomes a literal,
  * and an optional clause whose filters are not all set disappears, as Metabase drops it.
  */
 function expand(question, sql, {store, channel, from, to}) {
@@ -59,6 +59,8 @@ function expand(question, sql, {store, channel, from, to}) {
     // reported are what an installed question's range filter reads.
     if (filter.id === 'date') tags.date = question.dateAlias ? `${question.dateAlias} BETWEEN DATE ${literal(from)} AND DATE ${literal(to)}`
       : `DATE(${column(question.date)}) BETWEEN DATE ${literal(from)} AND DATE ${literal(to)}`;
+    // Today is the day Metabase gives it in its report time zone, here the install's UTC.
+    else if (filter.id === 'today') tags.today = `${filter.alias} = DATE ${literal(settings.today ?? new Date().toISOString().slice(0, 10))}`;
     else if (filter.id === 'as_of_month') { if (settings.as_of_month ?? asOf) tags.as_of_month = `DATE ${literal(settings.as_of_month ?? asOf)}`; }
     // Channel starts clear on the dashboards, so it is set only when asked for.
     else if (filter.id === 'channel') { if (settings.channel ?? channel) tags.channel = `${column('sm_channel')} = ${literal(settings.channel ?? channel)}`; }

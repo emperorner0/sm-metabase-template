@@ -26,8 +26,9 @@ for (const recipe of questions) {
       return snippets.get(name);
     });
     result[key] = {query, configured: card.visualization_settings['table.columns']?.map(col => col.name) ?? [],
-      // Metabase writes the Date filter on this alias in place of the column.
-      dateAlias: card.dataset_query.native['template-tags'].date?.alias ?? null,
+      // Metabase writes a field filter with an alias (Date, Today) on it in place of the column.
+      aliases: Object.fromEntries(Object.values(card.dataset_query.native['template-tags'])
+        .filter(tag => tag.alias).map(tag => [tag.name, tag.alias])),
       fixture: Object.keys(rows[recipe.key][0] ?? emptyTypes[recipe.key]),
       // A literal question's rows are its definition, so the check compares them whole.
       ...(recipe.literal ? {presets: presetRows(recipe.key)} : {})};

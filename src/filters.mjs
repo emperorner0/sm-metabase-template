@@ -1,12 +1,13 @@
-// Every dashboard filter the foundation uses, in the order dashboards show them. A question
-// consumes the filters its SQL names as {{id}}, and a dashboard shows the filters its cards
-// consume, so the SQL is the one place that decides what filters what.
+// Every filter the foundation uses, in the order dashboards show them. A question consumes the
+// filters its SQL names as {{id}}, and a dashboard shows the filters its cards consume (all but
+// `dashboard: false` ones), so the SQL is the one place that decides what filters what.
 //
 // `column` requires a synced column on the question's source table (`date` uses the
-// question's own date column). `variable` makes the tag a scalar value the SQL reads;
-// otherwise the column is a Metabase field filter. A Metabase filter is navigation,
-// not a permission boundary.
-import {VALID_SALES_CHANNELS, CHANNEL_NAMES} from '../foundation/questions.mjs';
+// question's own date column); `field` names a DATE column of another table instead, and
+// `alias` the column of the SQL the filter applies to. `variable` makes the tag a scalar value
+// the SQL reads; otherwise the column is a Metabase field filter. A Metabase filter is
+// navigation, not a permission boundary.
+import {VALID_SALES_CHANNELS, CHANNEL_NAMES, SUMMARY} from '../foundation/questions.mjs';
 import {liveContract} from '../foundation/live.mjs';
 
 const choice = (values, fallback) => ({type: 'string/=', sectionId: 'string', required: true, default: [fallback],
@@ -25,6 +26,13 @@ const comparisons = [['previous', 'Previous period'], ['last_year', 'Last year']
 function registry({store, asOf}) {
   return [
     {id: 'date', name: 'Date', column: 'date', type: 'date/all-options', default: 'past28days', required: true},
+    // Today in Metabase's report time zone, which hosted installs set to the reporting store's and
+    // the plan recommends otherwise (src/snapshot.mjs). The period questions read it instead of
+    // CURRENT_DATE: BigQuery never caches a query that reads the clock
+    // (foundation/sql/include/reporting_today.sql). No dashboard shows it, so a dashboard card
+    // takes its default, Today; a question opened on its own shows it and can take another day.
+    {id: 'today', name: 'Today', field: {table: SUMMARY, column: 'date'}, alias: 'today_calendar.date',
+      type: 'date/relative', default: 'thisday', required: true, dashboard: false},
     // No month: cohorts run through the latest completed month (foundation/sql/include/as_of.sql).
     // --as-of-month pins one.
     {id: 'as_of_month', name: 'As-of month', variable: 'date', type: 'date/single', ...(asOf ? {default: asOf, required: true} : {})},
@@ -134,5 +142,5 @@ export function parameter({column: _column, variable: _variable, ...definition})
  * store there is no store to choose: questions keep their Store tag, and --store's default.
  */
 export function dashboardParameters(ids, options) {
-  return registry(options).filter(f => ids.has(f.id) && !(f.id === 'store' && options.singleStore)).map(parameter);
+  return registry(options).filter(f => ids.has(f.id) && f.dashboard !== false && !(f.id === 'store' && options.singleStore)).map(parameter);
 }

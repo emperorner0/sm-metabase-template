@@ -8,8 +8,9 @@ import json
 import re
 import subprocess
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import duckdb
 from sqlglot import exp, parse_one
@@ -78,12 +79,23 @@ def inline_with_expressions(sql):
     return sql
 
 
-def statement(key, *, projection_only=False, zone=None, **filters):
+def metabase_today(clock=None, zone=None):
+    """The day Metabase gives the Today filter: the clock's date (now without one) in its report
+    time zone, which an install sets to its reporting store's `zone` (UTC without one)."""
+    instant = datetime.fromisoformat(clock.replace("Z", "+00:00")) if clock else datetime.now(timezone.utc)
+    return instant.astimezone(ZoneInfo(zone or "UTC")).date().isoformat()
+
+
+def statement(key, *, projection_only=False, zone=None, today=None, **filters):
     card = (zoned_cards(zone) if zone else cards)[key]
     variables = params | filters
-    if card["dateAlias"]:
+    aliases = card["aliases"]
+    if "date" in aliases:
         # Metabase writes the Date filter on the card's alias; the test values write it on date.
-        variables["date"] = re.sub(r"(?<![\w.])date(?![\w(])", card["dateAlias"], variables["date"])
+        variables["date"] = re.sub(r"(?<![\w.])date(?![\w(])", aliases["date"], variables["date"])
+    if today and "today" in aliases:
+        # Metabase writes Today, a single day, as an equality on its alias.
+        variables["today"] = f"{aliases['today']} = DATE '{today}'"
     def optional(block):
         names = re.findall(r"\{\{(\w+)\}\}", block[1])
         return block[1] if all(name in variables for name in names) else ""
@@ -104,7 +116,7 @@ SAFE_DATE = """
 
 
 def query(db, key, *, clock=None, zone=None, **filters):
-    return run(db, statement(key, zone=zone, **filters), clock=clock)
+    return run(db, statement(key, zone=zone, today=metabase_today(clock, zone), **filters), clock=clock)
 
 
 def run(db, tree, *, clock=None):
@@ -1955,7 +1967,9 @@ class PeriodCover(unittest.TestCase):
         """The days of each period the cover leaves out. `requested` is the Date filter, which the
         cover reads; `selected` is the period periods compares, the requested one or, in progress,
         shorter. A clock day puts a period ending within two days of it in progress."""
-        sql = (f"WITH selected AS (SELECT DATE '{selected[0]}' AS start_date, DATE '{selected[1]}' AS end_date,"
+        today = metabase_today(clock and f"{clock}T12:00:00Z")
+        sql = (f"WITH reporting_today AS (SELECT DATE '{today}' AS date),\n"
+               f"selected AS (SELECT DATE '{selected[0]}' AS start_date, DATE '{selected[1]}' AS end_date,"
                " FALSE AS has_gaps),\n" + self.include("periods") + "\n"
                "kept AS (SELECT position, day, WITH(source_date AS day,\n" + self.include("period_cover") + ") AS kept\n"
                "  FROM periods, UNNEST(GENERATE_DATE_ARRAY(start_date, end_date)) AS day)\n"

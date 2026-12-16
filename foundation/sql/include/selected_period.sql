@@ -10,15 +10,16 @@
 -- has an include that does). With no published day there is no period. Read selected and
 -- what derives from it through joins: BigQuery cannot de-correlate a subquery over the
 -- calendar.
+-- @include reporting_today
 -- @include calendar_bounds
 , selected AS (
   SELECT IF(published.last_date IS NULL, NULL, COALESCE(bounds.start_date, published.first_date)) AS start_date,
     bounds.has_gaps,
     CASE
       WHEN published.last_date IS NULL THEN NULL
-      WHEN bounds.end_date < DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 2 DAY) THEN bounds.end_date
-      WHEN bounds.start_date >= CURRENT_DATE('REPORTING_TIME_ZONE') THEN published.last_date
-      ELSE LEAST(published.last_date, DATE_SUB(CURRENT_DATE('REPORTING_TIME_ZONE'), INTERVAL 1 DAY))
+      WHEN bounds.end_date < DATE_SUB(reporting_today.date, INTERVAL 2 DAY) THEN bounds.end_date
+      WHEN bounds.start_date >= reporting_today.date THEN published.last_date
+      ELSE LEAST(published.last_date, DATE_SUB(reporting_today.date, INTERVAL 1 DAY))
     END AS end_date
-  FROM bounds CROSS JOIN published
+  FROM bounds CROSS JOIN published CROSS JOIN reporting_today
 ),

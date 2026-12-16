@@ -110,7 +110,8 @@ app or backup identity for a test, and never rotate a serving key for one.
    Keep existing cards, filters, layout, links, subscriptions and access. Map
    filters by meaning: sales Channel, Ad platform, acquisition sales channel and
    cohort As-of month are different scopes, and value filters (Compare with, Period, Shipping country
-   and the rest in `src/filters.mjs`) map only to questions that read them. For a custom copy, remove the `SM_METABASE_V1` line from
+   and the rest in `src/filters.mjs`) map only to questions that read them. Leave Today unmapped:
+   cards take its default, today. For a custom copy, remove the `SM_METABASE_V1` line from
    the copy only.
 5. Apply the approved plan, then only the approved dashboard additions.
 
