@@ -263,10 +263,14 @@ the instance.
 
 Many questions work out their date window inside the query: the comparison
 period, the latest published day or a settled cutoff. BigQuery skips date
-partitions only for a literal date, so these questions read every date their
-table holds, whatever range is selected, and cost more as history grows. On the
-demo warehouse, Product explorer reads about 1.2 GB per run and Retention about
-0.5 GB. Metabase query caching
+partitions only for constant dates, so the Products, Geography and paid
+campaign questions also test each row's day against the Date filter shifted back
+to every comparison a selection can have
+(`foundation/sql/include/period_cover.sql`). BigQuery then reads only the
+partitions near the selected dates and their comparisons. On the demo warehouse
+over 28 days, Product explorer reads about 130 MB instead of 1.2 GB. Questions
+that need a creative's earlier spend, a cohort's history or the current
+backlog still read further back: Retention reads about 0.5 GB. Metabase query caching
 ([Metabase caching](https://www.metabase.com/docs/latest/configuring-metabase/caching))
 serves repeat views without running them again. Keep Today (Live) uncached.
 

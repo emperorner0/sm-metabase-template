@@ -10,6 +10,9 @@ located AS (
   FROM period_ranges periods
   JOIN `DATASET.obt_orders`
     ON DATE(`DATASET.obt_orders`.order_processed_at_local_datetime) BETWEEN periods.range_start AND periods.range_end
+    AND WITH(source_date AS DATE(`DATASET.obt_orders`.order_processed_at_local_datetime),
+-- @include period_cover
+    )
   WHERE periods.position IN (1, 2) AND is_order_sm_valid = TRUE [[AND {{channel}}]] [[AND {{store}}]]
 ),
 regions AS (

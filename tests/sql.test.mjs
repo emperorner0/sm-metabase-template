@@ -140,6 +140,8 @@ test('the Date filter applies to selected_calendar exactly where a question eval
     const scopedPredicates = [
       /\)\s*selected_calendar(?:\s+CROSS JOIN\s+\w+)?\s+WHERE\s+\{\{date\}\}/g,
       /IF\(\{\{date\}\},[^\n]+\n\s*FROM first_spend_dates selected_calendar\b/g,
+      // period_cover binds selected_calendar to a shifted source day for each test.
+      /WITH\(selected_calendar AS STRUCT\([^\n]+? AS date\), \{\{date\}\}\)/g,
     ];
     const onCalendar = scopedPredicates.reduce((n, pattern) => n + (sql[question.key].match(pattern)?.length ?? 0), 0);
     if (question.dateAlias === 'selected_calendar.date') assert.ok(dates > 0 && onCalendar === dates, `${question.key} filters only its calendar`);
