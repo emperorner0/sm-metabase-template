@@ -1766,6 +1766,25 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([r["distinct_values"] for r in query(self.db, "mta_depth", mta_min_values="3", **scope)],
                          ["3", "10 or more"])
 
+    def test_mta_ads_names_platforms_and_unnamed_ads_and_leaves_out_brand(self):
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.rpt_ad_attribution_performance_daily AS
+          SELECT 'a' sm_store_id, DATE '2020-10-12' date, platform source_system, 'ad_level' waterfall_level, id ad_id, name ad_name,
+            'Campaign' ad_campaign_name, tactic ad_campaign_tactic, NULL ad_creative_image_url, spend::double ad_spend,
+            1.0 sm_first_touch_revenue, 1.0 sm_linear_revenue, 1.0 sm_last_touch_revenue, 2.0 ad_platform_reported_revenue
+          FROM (VALUES ('meta_ads','1','Tote','prospecting',10), ('facebook_ads','1','Tote','prospecting',5),
+                       ('google_ads','2',NULL,'prospecting',4), ('google_ads','3','Search','brand',100),
+                       ('meta_ads','4','Bag','prospecting',2), ('meta_ads','5','Bag','prospecting',1)) t(platform,id,name,tactic,spend)
+        """)
+        ads = query(self.db, "mta_ads", store="sm_store_id='a'", date="date = DATE '2020-10-12'")
+        # Meta's two stored codes are one platform, so one ad ID is one row; brand campaigns get no credit;
+        # a name two ads share starts with each one's ID.
+        self.assertEqual([(r["platform"], r["ad_id"], r["ad_name"], r["spend"]) for r in ads],
+                         [("Meta", "1", "Tote", 15), ("Google", "2", "Unnamed ad", 4),
+                          ("Meta", "4", "4 · Bag", 2), ("Meta", "5", "5 · Bag", 1)])
+        self.assertEqual({r["ad_count"] for r in ads}, {4})
+
     def test_mta_shows_channels_as_words_and_filters_by_either_name(self):
         # One journey: a touch and its purchase row, the same value in every dimension.
         def dims(value, plural=False):

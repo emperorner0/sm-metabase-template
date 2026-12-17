@@ -744,7 +744,7 @@ export const questions = [
     columns: headings({distinct_values: 'Distinct values', purchases: 'Purchases', purchase_share: 'Share of purchases', revenue: 'Revenue'})},
   {key: 'mta_models', experimental: true, name: 'Credit by model', table: MTA_JOURNEYS, date: 'purchase_local_datetime',
     requires: {[MTA_JOURNEYS]: MTA_FIELDS},
-    description: 'Revenue and conversions each value of the Model dimension earns in the modeled journeys. First touch credits the earliest valid touch, last touch the latest, linear splits each order equally across its valid touches, so each model adds up to the modeled revenue. Last touch can also credit ads, campaigns and ad groups in journeys that are not attributable there; those journeys are left out. Ranked by linear revenue; above 100 values, the first 99 are listed and the rest are combined in All other values, listed last.',
+    description: 'Revenue and purchases each value of the Model dimension earns in the modeled journeys. First touch credits the earliest valid touch, last touch the latest, linear splits each order equally across its valid touches, so each model adds up to the modeled revenue. Last touch can also credit ads, campaigns and ad groups in journeys that are not attributable there; those journeys are left out. Ranked by linear revenue; above 100 values, the first 99 are listed and the rest are combined in All other values, listed last.',
     // First- and last-touch purchases stay in the results but off the table, so every column fits at desktop width.
     settings: {...showing(['dimension_value', 'first_revenue', 'linear_revenue', 'last_revenue', 'linear_conversions', 'first_conversions', 'last_conversions'],
       ['dimension_value', 'first_revenue', 'linear_revenue', 'last_revenue', 'linear_conversions']),
@@ -763,7 +763,7 @@ export const questions = [
     requires: {rpt_ad_attribution_performance_daily: ['sm_store_id', 'date', 'source_system', 'waterfall_level', 'ad_id', 'ad_name',
       'ad_campaign_name', 'ad_campaign_tactic', 'ad_creative_image_url', 'ad_spend', 'sm_first_touch_revenue', 'sm_linear_revenue',
       'sm_last_touch_revenue', 'ad_platform_reported_revenue']},
-    description: 'Ads matched to an ad ID, by touch date: first-touch revenue lands on the first interaction, last-touch on the final one, linear across every interaction, within 120 days. Brand campaigns get no credit and are left out. Only Online DTC rows carry SourceMedium credit; platform revenue is what the platform claims and can overlap. ROAS is credited revenue divided by spend. Lists the 200 ads with the most spend.',
+    description: 'Ads matched to an ad ID, by touch date: first-touch revenue lands on the first interaction, last-touch on the final one, linear across every interaction, within 120 days. Brand campaigns get no credit and are left out. Only Online DTC rows carry SourceMedium credit; platform revenue is what the platform claims and can overlap. ROAS is credited revenue divided by spend. Lists the 200 ads with the most spend. An ad whose name several ads share starts with its ad ID.',
     settings: {...showing(['image_url', 'ad_name', 'platform', 'spend', 'first_revenue', 'linear_revenue', 'last_revenue', 'linear_roas', 'platform_revenue',
       'ad_id', 'campaign', 'tactic', 'first_roas', 'last_roas', 'ad_count'], ['image_url', 'ad_name', 'platform', 'spend', 'first_revenue', 'linear_revenue',
       'last_revenue', 'linear_roas', 'platform_revenue']),
