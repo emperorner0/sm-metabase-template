@@ -11,7 +11,9 @@ WITH ads AS (
   [[AND {{store}}]] [[AND {{ad_platform}}]] [[AND {{campaign}}]] [[AND {{ad}}]] [[AND {{ad_id}}]] [[AND {{campaign_tactic}}]]
  GROUP BY 1, 2
 )
-SELECT image_url, platform, ad_id, ad_name, campaign, tactic, spend, first_revenue, linear_revenue, last_revenue, platform_revenue,
+-- The table has no room for Ad ID, so a name several ads share starts with each one's ID.
+SELECT image_url, platform, ad_id,
+ IF(COUNT(*) OVER (PARTITION BY ad_name) > 1, CONCAT(ad_id, ' · ', ad_name), ad_name) AS ad_name, campaign, tactic, spend, first_revenue, linear_revenue, last_revenue, platform_revenue,
  SAFE_DIVIDE(first_revenue, spend) AS first_roas, SAFE_DIVIDE(linear_revenue, spend) AS linear_roas,
  SAFE_DIVIDE(last_revenue, spend) AS last_roas,
  COUNT(*) OVER () AS ad_count

@@ -54,7 +54,8 @@ mta_touches AS (
  SELECT * FROM mta_journeys
  WHERE purchase_rows = 1 AND attributable AND (distinct_values >= {{mta_min_values}} OR {{mta_min_values}} <= 1)
    -- The tables show a missing value as Unknown, so the filters match it by that name. A channel matches
-   -- by its shown name or its stored code (google_search_non_brand).
+   -- by its shown name or its stored code (google_search_non_brand). The channel expression here must stay the one in
+   -- mta_touches; tests/test_installed_sql.py filters by both names.
    [[AND COALESCE(first_value, 'Unknown') = IF({{mta_dimension}} = 'marketing_channel', CONCAT(UPPER(SUBSTR(REPLACE(TRIM({{mta_first_value}}), '_', ' '), 1, 1)),
       SUBSTR(REPLACE(TRIM({{mta_first_value}}), '_', ' '), 2)), {{mta_first_value}})]]
    [[AND COALESCE(last_value, 'Unknown') = IF({{mta_dimension}} = 'marketing_channel', CONCAT(UPPER(SUBSTR(REPLACE(TRIM({{mta_last_value}}), '_', ' '), 1, 1)),
