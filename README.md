@@ -45,7 +45,7 @@ delivers its tables, so a missing source never hides the others.
 
 | Tab | Questions | Source |
 | --- | --- | --- |
-| Today (Live) | Today's sales, sessions, ad spend and sales and order pacing per store, provisional until Core settles. Installed only under the conditions in [Today (Live)](#today-live) | `rpt_live_status` and the Live views |
+| Today (Live) | Today's sales, sessions, advertising and sales and order pacing per store, provisional until Core settles. Installed only under the conditions in [Today (Live)](#today-live) | `rpt_live_executive_summary_hourly` |
 | Overview | Net revenue, signed channel contributions, the effects of order volume and revenue per order, daily or cumulative trends, and the underlying comparisons | `rpt_executive_summary_daily` |
 | Business review | Revenue and deductions and new vs repeat purchases against the comparison, a business summary by day, week or month, and each store's currency, time zone and latest data date | `rpt_executive_summary_daily`, `dim_stores` |
 | Performance tables | Revenue and orders, marketing efficiency, and new and repeat purchases by day, week or month, plus ad platform delivery and results by period (CPM, CPC, conversion rate) | `rpt_executive_summary_daily`, `rpt_ad_performance_daily` |
@@ -209,24 +209,29 @@ because it applies to every question in the instance.
 
 ## Today (Live)
 
-The installer adds Today (Live) when the selected warehouse has current Live
-status and every applicable Metabase query-cache policy is disabled. Existing
-Core dashboards remain available without Live. After a confirmed disable, review
-and apply the plan to move unchanged managed Live questions and the dashboard
-to Trash. Re-enable and sync to restore them with the same IDs while they remain
-in Trash. Edited objects and manual archives are preserved. Missing status or
-unverified cache settings never trigger an archive. Live displays sales, sessions,
-account-date spend, MER, and separate sales/order pacing against settled Core.
-Amounts stay per store and currency; source status explains missing data.
+The installer adds Today (Live) when the selected warehouse's
+`rpt_live_executive_summary_hourly` holds a current build for the selected
+stores and every applicable Metabase query-cache policy is disabled. Existing
+Core dashboards remain available without Live. After a confirmed disable (a
+fresh delivery that empties the table for the selected stores), review and apply
+the plan to move unchanged managed Live questions and the dashboard to Trash.
+Re-enable and sync to restore them with the same IDs while they remain in
+Trash. Edited objects and manual archives are preserved. A stale or unreadable
+table, or unverified cache settings, never trigger an archive. Live displays
+sales, sessions and advertising so far today, and sales and order pacing
+against the same part of the comparison day as Core settled it. Every formula,
+state and freshness rule comes from reporting_queries' reader contract
+(`contracts/live-hourly-v1/readers.json`). Amounts stay per store and currency;
+each family's state and reason explain missing data.
 
-The installer reads `/api/session/properties`, `/api/cache` and the current
-`rpt_live_status`; it does not change global cache settings. The installing
-Metabase administrator must be able to read those settings. Unsupported or
-unreadable policies withhold the Live dashboard with an explanation. On Pro or
-Enterprise it also checks database, dashboard and question overrides. Re-run
-`plan` after changing cache policy, and keep Live uncached. Set the dashboard's
-refresh control to one minute while viewing it. The warehouse's publication
-status, not an old installed card, governs current availability.
+The installer reads `/api/session/properties`, `/api/cache` and the Live
+table; it does not change global cache settings. The installing Metabase
+administrator must be able to read those settings. Unsupported or unreadable
+policies withhold the Live dashboard with an explanation. On Pro or Enterprise
+it also checks database, dashboard and question overrides. Re-run `plan` after
+changing cache policy, and keep Live uncached. Set the dashboard's refresh
+control to one minute while viewing it. The warehouse's Live table, not an old
+installed card, governs current availability.
 
 ## Refresh, upgrade and undo
 

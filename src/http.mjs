@@ -1,4 +1,4 @@
-import {liveContract} from '../foundation/live.mjs';
+import {LIVE_TABLE, liveReaders} from '../foundation/live.mjs';
 import {marker, scopeFor} from './ownership.mjs';
 import {missingSource} from './foundation.mjs';
 
@@ -182,8 +182,8 @@ async function appliesToLive(api, model, policies, options) {
 
 export async function readLiveCapability(api, tables, options) {
   const {database, dataset, store} = options;
-  if (!tables.some(t => t.schema === dataset && t.name === 'rpt_live_status' && t.active !== false))
-    return {ready: false, reason: 'Live is not published or synced in this warehouse.'};
+  if (!tables.some(t => t.schema === dataset && t.name === LIVE_TABLE && t.active !== false))
+    return {ready: false, reason: 'Live is not delivered or synced in this warehouse.'};
   try {
     const properties = await api('GET', '/api/session/properties');
     const models = properties.version?.tag?.startsWith('v0.') ? ['root'] : ['root', 'database', 'dashboard', 'question'];
@@ -194,31 +194,20 @@ export async function readLiveCapability(api, tables, options) {
           await appliesToLive(api, model, policies.data, options))
         return {ready: false, reason: 'Live requires verified uncached Metabase reads. Disable caching or review the Live cache policy before installing these cards.'};
     }
+    // Data Delivery rewrites the table every hour and empties a store's rows when its
+    // Live is turned off. Rows built within the readers' freshness window mean Live is
+    // on; a freshly written table with no rows in scope is the positive evidence of off.
+    // A stale or unknown write decides neither.
+    const fresh = `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ${liveReaders.policy.stale_after_seconds} SECOND)`;
     const rows = await metadataRows(api, database,
-      `SELECT COUNTIF(state != 'disabled'
-         AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
-         AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) > 0 AS enabled,
-         COUNT(*) > 0 AND COUNTIF(state = 'disabled'
-           AND checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)) = COUNT(*) AS disabled,
-         COUNT(*) > 0 AND COUNTIF(state = 'disabled' AND reason = 'disabled'
-           AND checked_at <= CURRENT_TIMESTAMP()) = COUNT(*) AS parked
-       FROM \`${identifier(dataset)}.rpt_live_status\`
-       WHERE TRUE ${store ? 'AND smcid = ' + JSON.stringify(store) : ''}`, 'Live availability');
-    // A final disable stops delivery. Reconfirm the three actual empty
-    // definitions before acting on a parked (stale) status.
-    if (rows[0]?.parked === true && rows[0].enabled === false && !rows[0].disabled) {
-      const expected = Object.entries(liveContract.empty_view_sha256);
-      const actual = await metadataRows(api, database,
-        `SELECT table_name, LOWER(TO_HEX(SHA256(TRIM(view_definition)))) AS digest
-         FROM \`${identifier(dataset)}.INFORMATION_SCHEMA.VIEWS\`
-         WHERE table_name IN (${expected.map(([name]) => JSON.stringify(name)).join(', ')})`, 'Live view verification');
-      if (actual.length === expected.length && expected.every(([name, digest]) =>
-          actual.some(row => row.table_name === name && row.digest === digest)))
-        return {ready: false, disabled: true, reason: 'Live publications are verified empty.'};
-    }
+      `SELECT COUNTIF(table_built_at >= ${fresh}) > 0 AS enabled,
+         COUNT(*) = 0 AND (SELECT TIMESTAMP_MILLIS(last_modified_time) >= ${fresh}
+           FROM \`${identifier(dataset)}.__TABLES__\` WHERE table_id = ${JSON.stringify(LIVE_TABLE)}) AS disabled
+       FROM \`${identifier(dataset)}.${LIVE_TABLE}\`
+       WHERE TRUE ${store ? 'AND sm_store_id = ' + JSON.stringify(store) : ''}`, 'Live availability');
     if (rows[0]?.disabled === true && rows[0].enabled === false)
-      return {ready: false, disabled: true, reason: 'Live is disabled in this scope.'};
-    return rows[0]?.enabled === true ? {ready: true} : {ready: false, reason: 'Live has no currently enabled, checked stores in this scope.'};
+      return {ready: false, disabled: true, reason: 'Live is turned off in this scope.'};
+    return rows[0]?.enabled === true ? {ready: true} : {ready: false, reason: 'Live has no current build in this scope.'};
   } catch {
     return {ready: false, reason: 'Live status or Metabase cache policy could not be verified. Existing Core dashboards are unaffected.'};
   }

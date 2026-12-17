@@ -1,0 +1,508 @@
+{
+  "version": 1,
+  "relation": "rpt_live_executive_summary_hourly",
+  "columns": [
+    {
+      "name": "sm_store_id",
+      "type": "STRING"
+    },
+    {
+      "name": "sm_channel",
+      "type": "STRING"
+    },
+    {
+      "name": "date",
+      "type": "DATE"
+    },
+    {
+      "name": "hour_start_local_datetime",
+      "type": "DATETIME"
+    },
+    {
+      "name": "store_timezone",
+      "type": "STRING"
+    },
+    {
+      "name": "store_currency_code",
+      "type": "STRING"
+    },
+    {
+      "name": "order_count",
+      "type": "INT64"
+    },
+    {
+      "name": "order_gross_revenue",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "order_discounts",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "order_gross_revenue_after_discounts",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "prior_day_order_count",
+      "type": "INT64"
+    },
+    {
+      "name": "prior_day_order_gross_revenue",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "prior_day_order_discounts",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "prior_day_order_gross_revenue_after_discounts",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "prior_week_order_count",
+      "type": "INT64"
+    },
+    {
+      "name": "prior_week_order_gross_revenue",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "prior_week_order_discounts",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "prior_week_order_gross_revenue_after_discounts",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "ad_spend",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "ad_spend_with_delivery",
+      "type": "NUMERIC"
+    },
+    {
+      "name": "ad_impressions",
+      "type": "INT64"
+    },
+    {
+      "name": "ad_clicks",
+      "type": "INT64"
+    },
+    {
+      "name": "website_sessions",
+      "type": "INT64"
+    },
+    {
+      "name": "website_session_source_system",
+      "type": "STRING"
+    },
+    {
+      "name": "website_session_source_method",
+      "type": "STRING"
+    },
+    {
+      "name": "order_data_state",
+      "type": "STRING"
+    },
+    {
+      "name": "order_data_reason",
+      "type": "STRING"
+    },
+    {
+      "name": "ad_data_state",
+      "type": "STRING"
+    },
+    {
+      "name": "ad_data_reason",
+      "type": "STRING"
+    },
+    {
+      "name": "website_session_data_state",
+      "type": "STRING"
+    },
+    {
+      "name": "website_session_data_reason",
+      "type": "STRING"
+    },
+    {
+      "name": "order_capture_started_at",
+      "type": "TIMESTAMP"
+    },
+    {
+      "name": "ad_capture_started_at",
+      "type": "TIMESTAMP"
+    },
+    {
+      "name": "website_session_capture_started_at",
+      "type": "TIMESTAMP"
+    },
+    {
+      "name": "table_built_at",
+      "type": "TIMESTAMP"
+    }
+  ],
+  "metrics": [
+    {
+      "name": "average_order_value_gross",
+      "label": "Average Order Value (AOV) - Gross",
+      "description": "Average gross revenue per order",
+      "value_format": "currency",
+      "type": "ratio",
+      "family": "orders",
+      "inputs": [
+        {
+          "column": "order_gross_revenue",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        },
+        {
+          "column": "order_count",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        }
+      ],
+      "comparisons": [
+        "prior_day",
+        "prior_week"
+      ]
+    },
+    {
+      "name": "click_through_rate",
+      "label": "Click-Through Rate (CTR)",
+      "description": "Percentage of impressions that result in clicks",
+      "value_format": "percent",
+      "type": "ratio",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_clicks",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        },
+        {
+          "column": "ad_impressions",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "cost_per_click",
+      "label": "Cost Per Click (CPC)",
+      "description": "Average cost per ad click, from the spend on rows that report impressions or clicks",
+      "value_format": "currency",
+      "type": "ratio",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_spend_with_delivery",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        },
+        {
+          "column": "ad_clicks",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "cost_per_thousand_impressions",
+      "label": "Cost Per Thousand Impressions (CPM)",
+      "description": "Cost per thousand impressions, from the spend on rows that report impressions or clicks",
+      "value_format": "currency",
+      "type": "ratio",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_spend_with_delivery",
+          "multiplier": 1000,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        },
+        {
+          "column": "ad_impressions",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "marketing_efficiency_ratio_gross_after_discounts_summary",
+      "label": "Marketing Efficiency Ratio, Gross After Discounts (Executive Summary)",
+      "description": "Gross revenue after discounts on the valid sales channels divided by all ad spend, from executive summary data. Unlike marketing_efficiency_ratio_summary it does not wait for refunds, so it is the MER Live reports for today.",
+      "value_format": "ratio",
+      "type": "ratio",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "order_gross_revenue_after_discounts",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        },
+        {
+          "column": "ad_spend",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "online_dtc_orders_per_website_session_summary",
+      "label": "Online DTC Orders per Website Session (Executive Summary)",
+      "description": "Online DTC orders divided by website sessions, from executive summary data. Sessions are the online store's, so only its orders are counted; website_sessions_summary_order_rate divides every valid channel's orders by them.",
+      "value_format": "ratio",
+      "type": "ratio",
+      "family": "sessions",
+      "inputs": [
+        {
+          "column": "order_count",
+          "multiplier": 1,
+          "filter": "sm_channel = 'online_dtc'",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        },
+        {
+          "column": "website_sessions",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "website_session_data_state",
+          "reason_column": "website_session_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "order_count_summary",
+      "label": "Order Count (Executive Summary)",
+      "description": "Orders placed on the day, from executive summary, on the valid sales channels. Includes Shopify orders later cancelled or fully refunded. Leaves out gift-card-only orders, cancelled Amazon orders, pending Amazon orders on stores set to exclude them, and, when Exclude $0 Orders is on, orders that net to $0, which can include fully refunded ones. order_count counts valid orders only.",
+      "value_format": "count",
+      "type": "simple",
+      "family": "orders",
+      "inputs": [
+        {
+          "column": "order_count",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        }
+      ],
+      "comparisons": [
+        "prior_day",
+        "prior_week"
+      ]
+    },
+    {
+      "name": "order_discounts_summary",
+      "label": "Discounts (Executive Summary)",
+      "description": "Discounts on the sales-report basis (negative), by order date, on the valid sales channels, including Shopify orders later cancelled or fully refunded. Leaves out cancelled Amazon orders, pending Amazon orders on stores set to exclude them, and, when Exclude $0 Orders is on, Shopify orders that net to $0. Excludes shipping discounts.",
+      "value_format": "currency",
+      "type": "simple",
+      "family": "orders",
+      "inputs": [
+        {
+          "column": "order_discounts",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        }
+      ],
+      "comparisons": [
+        "prior_day",
+        "prior_week"
+      ]
+    },
+    {
+      "name": "order_gross_revenue_after_discounts_summary",
+      "label": "Gross Revenue After Discounts (Executive Summary)",
+      "description": "Gross revenue minus discounts on the sales-report basis, before refunds, by order date, on the valid sales channels, including Shopify orders later cancelled or fully refunded. Leaves out cancelled Amazon orders, pending Amazon orders on stores set to exclude them, and, when Exclude $0 Orders is on, Shopify orders that net to $0.",
+      "value_format": "currency",
+      "type": "simple",
+      "family": "orders",
+      "inputs": [
+        {
+          "column": "order_gross_revenue_after_discounts",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        }
+      ],
+      "comparisons": [
+        "prior_day",
+        "prior_week"
+      ]
+    },
+    {
+      "name": "order_gross_revenue_summary",
+      "label": "Gross Revenue (Executive Summary)",
+      "description": "Gross revenue on the sales-report basis, by order date, on the valid sales channels (the basis of Shopify's Gross sales), including Shopify orders later cancelled or fully refunded. Leaves out cancelled Amazon orders, pending Amazon orders on stores set to exclude them, and, when Exclude $0 Orders is on, Shopify orders that net to $0. Excludes tax, shipping and gift cards.",
+      "value_format": "currency",
+      "type": "simple",
+      "family": "orders",
+      "inputs": [
+        {
+          "column": "order_gross_revenue",
+          "multiplier": 1,
+          "filter": "sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace')",
+          "state_column": "order_data_state",
+          "reason_column": "order_data_reason"
+        }
+      ],
+      "comparisons": [
+        "prior_day",
+        "prior_week"
+      ]
+    },
+    {
+      "name": "total_ad_clicks",
+      "label": "Total Ad Clicks",
+      "description": "Total clicks across all ad platforms",
+      "value_format": "count",
+      "type": "simple",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_clicks",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "total_ad_impressions",
+      "label": "Total Ad Impressions",
+      "description": "Total impressions across all ad platforms",
+      "value_format": "count",
+      "type": "simple",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_impressions",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "total_ad_spend",
+      "label": "Total Ad Spend",
+      "description": "Total advertising spend across all platforms",
+      "value_format": "currency",
+      "type": "simple",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_spend",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "total_ad_spend_summary",
+      "label": "Ad Spend (Executive Summary)",
+      "description": "Total ad spend from executive summary data",
+      "value_format": "currency",
+      "type": "simple",
+      "family": "ads",
+      "inputs": [
+        {
+          "column": "ad_spend",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "ad_data_state",
+          "reason_column": "ad_data_reason"
+        }
+      ],
+      "comparisons": []
+    },
+    {
+      "name": "website_sessions_summary",
+      "label": "Website Sessions (Executive Summary)",
+      "description": "Website sessions from executive summary",
+      "value_format": "count",
+      "type": "simple",
+      "family": "sessions",
+      "inputs": [
+        {
+          "column": "website_sessions",
+          "multiplier": 1,
+          "filter": null,
+          "state_column": "website_session_data_state",
+          "reason_column": "website_session_data_reason"
+        }
+      ],
+      "comparisons": []
+    }
+  ],
+  "policy": {
+    "stale_after_seconds": 10800,
+    "comparisons": {
+      "prior_day": 1,
+      "prior_week": 7
+    },
+    "states": [
+      "ready",
+      "degraded",
+      "unavailable"
+    ],
+    "reader_reasons": [
+      "stale",
+      "not_yet_captured"
+    ],
+    "valid_sales_channels": [
+      "online_dtc",
+      "amazon",
+      "retail",
+      "wholesale",
+      "tiktok_shop",
+      "walmart.com",
+      "target.com",
+      "ebay",
+      "etsy",
+      "shopify_marketplace_connect_unknown_marketplace"
+    ]
+  },
+  "templates": {
+    "reader_today": "with today as (\n    select *\n    from `${relation.live}`\n    where date = date(cast(${literal.as_of} as timestamp), store_timezone)\n),\n\nstores as (\n    select\n        sm_store_id,\n        any_value(date) as date,\n        any_value(store_timezone) as store_timezone,\n        any_value(store_currency_code) as store_currency_code,\n        max(table_built_at) as table_built_at,\n        max(table_built_at)\n        < timestamp_sub(cast(${literal.as_of} as timestamp), interval 10800 second) as is_stale,\n        \n        case\n            when countif(ad_data_state = 'unavailable' and ad_data_reason != 'not_yet_captured') > 0\n                then 'unavailable'\n            when countif(ad_data_state = 'degraded') > 0 then 'degraded'\n            when countif(ad_data_state in ('ready', 'partial')) = 0 then 'unavailable'\n            else 'ready'\n        end as ad_data_state,\n        case\n            when countif(ad_data_state = 'unavailable' and ad_data_reason != 'not_yet_captured') > 0\n                then min(if(ad_data_state = 'unavailable' and ad_data_reason != 'not_yet_captured', ad_data_reason, null))\n            when countif(ad_data_state = 'degraded') > 0\n                then min(if(ad_data_state = 'degraded', ad_data_reason, null))\n            when countif(ad_data_state in ('ready', 'partial')) = 0 then 'not_yet_captured'\n        end as ad_data_reason,\n        max(ad_capture_started_at) as ad_capture_started_at,\n        \n        case\n            when countif(order_data_state = 'unavailable' and order_data_reason != 'not_yet_captured') > 0\n                then 'unavailable'\n            when countif(order_data_state = 'degraded') > 0 then 'degraded'\n            when countif(order_data_state in ('ready', 'partial')) = 0 then 'unavailable'\n            else 'ready'\n        end as order_data_state,\n        case\n            when countif(order_data_state = 'unavailable' and order_data_reason != 'not_yet_captured') > 0\n                then min(if(order_data_state = 'unavailable' and order_data_reason != 'not_yet_captured', order_data_reason, null))\n            when countif(order_data_state = 'degraded') > 0\n                then min(if(order_data_state = 'degraded', order_data_reason, null))\n            when countif(order_data_state in ('ready', 'partial')) = 0 then 'not_yet_captured'\n        end as order_data_reason,\n        max(order_capture_started_at) as order_capture_started_at,\n        \n        case\n            when countif(website_session_data_state = 'unavailable' and website_session_data_reason != 'not_yet_captured') > 0\n                then 'unavailable'\n            when countif(website_session_data_state = 'degraded') > 0 then 'degraded'\n            when countif(website_session_data_state in ('ready', 'partial')) = 0 then 'unavailable'\n            else 'ready'\n        end as website_session_data_state,\n        case\n            when countif(website_session_data_state = 'unavailable' and website_session_data_reason != 'not_yet_captured') > 0\n                then min(if(website_session_data_state = 'unavailable' and website_session_data_reason != 'not_yet_captured', website_session_data_reason, null))\n            when countif(website_session_data_state = 'degraded') > 0\n                then min(if(website_session_data_state = 'degraded', website_session_data_reason, null))\n            when countif(website_session_data_state in ('ready', 'partial')) = 0 then 'not_yet_captured'\n        end as website_session_data_reason,\n        max(website_session_capture_started_at) as website_session_capture_started_at,\n        safe_divide(if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_gross_revenue, 0)), null), if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_count, 0)), null))\n            as average_order_value_gross__value,\n        safe_divide(if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_gross_revenue, 0)), null), if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_count, 0)), null))\n            as average_order_value_gross__prior_day,\n        safe_divide(if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_gross_revenue, 0)), null), if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_count, 0)), null))\n            as average_order_value_gross__prior_week,\n        safe_divide(if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_clicks is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_clicks, 0)), null), if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_impressions is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_impressions, 0)), null))\n            as click_through_rate__value,\n        safe_divide(if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend_with_delivery is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend_with_delivery, 0)), null), if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_clicks is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_clicks, 0)), null))\n            as cost_per_click__value,\n        safe_divide(if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend_with_delivery is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend_with_delivery * 1000, 0)), null), if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_impressions is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_impressions, 0)), null))\n            as cost_per_thousand_impressions__value,\n        safe_divide(if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_gross_revenue_after_discounts, 0)), null), if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend, 0)), null))\n            as marketing_efficiency_ratio_gross_after_discounts_summary__value,\n        safe_divide(if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel = 'online_dtc' and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_count, 0)), null), if(countif(website_session_data_state in ('ready', 'partial')) > 0 and countif(website_session_data_state in ('ready', 'partial') and website_sessions is null) = 0, sum(if(website_session_data_state in ('ready', 'partial'), website_sessions, 0)), null))\n            as online_dtc_orders_per_website_session_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_count, 0)), null)\n            as order_count_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_count, 0)), null)\n            as order_count_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_count, 0)), null)\n            as order_count_summary__prior_week,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_discounts, 0)), null)\n            as order_discounts_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_discounts, 0)), null)\n            as order_discounts_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_discounts, 0)), null)\n            as order_discounts_summary__prior_week,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_gross_revenue_after_discounts, 0)), null)\n            as order_gross_revenue_after_discounts_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_gross_revenue_after_discounts, 0)), null)\n            as order_gross_revenue_after_discounts_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_gross_revenue_after_discounts, 0)), null)\n            as order_gross_revenue_after_discounts_summary__prior_week,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_gross_revenue, 0)), null)\n            as order_gross_revenue_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_gross_revenue, 0)), null)\n            as order_gross_revenue_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_gross_revenue, 0)), null)\n            as order_gross_revenue_summary__prior_week,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_clicks is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_clicks, 0)), null)\n            as total_ad_clicks__value,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_impressions is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_impressions, 0)), null)\n            as total_ad_impressions__value,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend, 0)), null)\n            as total_ad_spend__value,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend, 0)), null)\n            as total_ad_spend_summary__value,\n        if(countif(website_session_data_state in ('ready', 'partial')) > 0 and countif(website_session_data_state in ('ready', 'partial') and website_sessions is null) = 0, sum(if(website_session_data_state in ('ready', 'partial'), website_sessions, 0)), null)\n            as website_sessions_summary__value\n    from today\n    group by 1\n)\n\nselect\n    stores.sm_store_id,\n    stores.date,\n    stores.store_timezone,\n    stores.store_currency_code,\n    stores.table_built_at,\n    metric.metric_name,\n    if(stores.is_stale or metric.state != 'ready', null, metric.value) as value,\n    if(stores.is_stale, 'unavailable', metric.state) as state,\n    if(stores.is_stale, 'stale', metric.reason) as reason,\n    metric.captured_through,\n    if(stores.is_stale or metric.state != 'ready', null, metric.prior_day_value) as prior_day_value,\n    if(stores.is_stale or metric.state != 'ready', null, metric.prior_week_value) as prior_week_value\nfrom stores\ncross join unnest([\n    struct(\n        'average_order_value_gross' as metric_name,\n        cast(stores.average_order_value_gross__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n        end as reason,\n        stores.order_capture_started_at as captured_through,\n        cast(stores.average_order_value_gross__prior_day as numeric) as prior_day_value,\n        cast(stores.average_order_value_gross__prior_week as numeric) as prior_week_value\n    ),\n    struct(\n        'click_through_rate' as metric_name,\n        cast(stores.click_through_rate__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'cost_per_click' as metric_name,\n        cast(stores.cost_per_click__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'cost_per_thousand_impressions' as metric_name,\n        cast(stores.cost_per_thousand_impressions__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'marketing_efficiency_ratio_gross_after_discounts_summary' as metric_name,\n        cast(stores.marketing_efficiency_ratio_gross_after_discounts_summary__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        least(\n            stores.order_capture_started_at,\n            stores.ad_capture_started_at\n        ) as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'online_dtc_orders_per_website_session_summary' as metric_name,\n        cast(stores.online_dtc_orders_per_website_session_summary__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.website_session_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            when stores.website_session_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.website_session_data_state = 'unavailable' then stores.website_session_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n            when stores.website_session_data_state = 'degraded' then stores.website_session_data_reason\n        end as reason,\n        least(\n            stores.order_capture_started_at,\n            stores.website_session_capture_started_at\n        ) as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'order_count_summary' as metric_name,\n        cast(stores.order_count_summary__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n        end as reason,\n        stores.order_capture_started_at as captured_through,\n        cast(stores.order_count_summary__prior_day as numeric) as prior_day_value,\n        cast(stores.order_count_summary__prior_week as numeric) as prior_week_value\n    ),\n    struct(\n        'order_discounts_summary' as metric_name,\n        cast(stores.order_discounts_summary__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n        end as reason,\n        stores.order_capture_started_at as captured_through,\n        cast(stores.order_discounts_summary__prior_day as numeric) as prior_day_value,\n        cast(stores.order_discounts_summary__prior_week as numeric) as prior_week_value\n    ),\n    struct(\n        'order_gross_revenue_after_discounts_summary' as metric_name,\n        cast(stores.order_gross_revenue_after_discounts_summary__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n        end as reason,\n        stores.order_capture_started_at as captured_through,\n        cast(stores.order_gross_revenue_after_discounts_summary__prior_day as numeric) as prior_day_value,\n        cast(stores.order_gross_revenue_after_discounts_summary__prior_week as numeric) as prior_week_value\n    ),\n    struct(\n        'order_gross_revenue_summary' as metric_name,\n        cast(stores.order_gross_revenue_summary__value as numeric) as value,case\n            when stores.order_data_state = 'unavailable' then 'unavailable'\n            when stores.order_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.order_data_state = 'unavailable' then stores.order_data_reason\n            when stores.order_data_state = 'degraded' then stores.order_data_reason\n        end as reason,\n        stores.order_capture_started_at as captured_through,\n        cast(stores.order_gross_revenue_summary__prior_day as numeric) as prior_day_value,\n        cast(stores.order_gross_revenue_summary__prior_week as numeric) as prior_week_value\n    ),\n    struct(\n        'total_ad_clicks' as metric_name,\n        cast(stores.total_ad_clicks__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'total_ad_impressions' as metric_name,\n        cast(stores.total_ad_impressions__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'total_ad_spend' as metric_name,\n        cast(stores.total_ad_spend__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'total_ad_spend_summary' as metric_name,\n        cast(stores.total_ad_spend_summary__value as numeric) as value,case\n            when stores.ad_data_state = 'unavailable' then 'unavailable'\n            when stores.ad_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.ad_data_state = 'unavailable' then stores.ad_data_reason\n            when stores.ad_data_state = 'degraded' then stores.ad_data_reason\n        end as reason,\n        stores.ad_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    ),\n    struct(\n        'website_sessions_summary' as metric_name,\n        cast(stores.website_sessions_summary__value as numeric) as value,case\n            when stores.website_session_data_state = 'unavailable' then 'unavailable'\n            when stores.website_session_data_state = 'degraded' then 'degraded'\n            else 'ready'\n        end as state,\n        case\n            when stores.website_session_data_state = 'unavailable' then stores.website_session_data_reason\n            when stores.website_session_data_state = 'degraded' then stores.website_session_data_reason\n        end as reason,\n        stores.website_session_capture_started_at as captured_through,\n        cast(null as numeric) as prior_day_value,\n        cast(null as numeric) as prior_week_value\n    )\n]) as metric",
+    "reader_hourly": "with today as (\n    select *\n    from `${relation.live}`\n    where date = date(cast(${literal.as_of} as timestamp), store_timezone)\n),\n\nhours as (\n    select\n        sm_store_id,\n        date,\n        hour_start_local_datetime,\n        any_value(store_timezone) as store_timezone,\n        any_value(store_currency_code) as store_currency_code,\n        max(table_built_at)\n        < timestamp_sub(cast(${literal.as_of} as timestamp), interval 10800 second) as is_stale,\n        any_value(order_data_state) as order_count_summary__state,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_count, 0)), null)\n            as order_count_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_count, 0)), null)\n            as order_count_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_count is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_count, 0)), null)\n            as order_count_summary__prior_week,\n        any_value(order_data_state) as order_discounts_summary__state,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_discounts, 0)), null)\n            as order_discounts_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_discounts, 0)), null)\n            as order_discounts_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_discounts, 0)), null)\n            as order_discounts_summary__prior_week,\n        any_value(order_data_state) as order_gross_revenue_after_discounts_summary__state,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_gross_revenue_after_discounts, 0)), null)\n            as order_gross_revenue_after_discounts_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_gross_revenue_after_discounts, 0)), null)\n            as order_gross_revenue_after_discounts_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_gross_revenue_after_discounts is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_gross_revenue_after_discounts, 0)), null)\n            as order_gross_revenue_after_discounts_summary__prior_week,\n        any_value(order_data_state) as order_gross_revenue_summary__state,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), order_gross_revenue, 0)), null)\n            as order_gross_revenue_summary__value,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_day_order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_day_order_gross_revenue, 0)), null)\n            as order_gross_revenue_summary__prior_day,\n        if(countif(order_data_state in ('ready', 'partial')) > 0 and countif(order_data_state in ('ready', 'partial') and prior_week_order_gross_revenue is null) = 0, sum(if(order_data_state in ('ready', 'partial') and sm_channel in ('online_dtc', 'amazon', 'retail', 'wholesale', 'tiktok_shop', 'walmart.com', 'target.com', 'ebay', 'etsy', 'shopify_marketplace_connect_unknown_marketplace') and (array_length(${array.channels}) = 0 or sm_channel in unnest(${array.channels})), prior_week_order_gross_revenue, 0)), null)\n            as order_gross_revenue_summary__prior_week,\n        any_value(ad_data_state) as total_ad_clicks__state,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_clicks is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_clicks, 0)), null)\n            as total_ad_clicks__value,\n        any_value(ad_data_state) as total_ad_impressions__state,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_impressions is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_impressions, 0)), null)\n            as total_ad_impressions__value,\n        any_value(ad_data_state) as total_ad_spend__state,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend, 0)), null)\n            as total_ad_spend__value,\n        any_value(ad_data_state) as total_ad_spend_summary__state,\n        if(countif(ad_data_state in ('ready', 'partial')) > 0 and countif(ad_data_state in ('ready', 'partial') and ad_spend is null) = 0, sum(if(ad_data_state in ('ready', 'partial'), ad_spend, 0)), null)\n            as total_ad_spend_summary__value,\n        any_value(website_session_data_state) as website_sessions_summary__state,\n        if(countif(website_session_data_state in ('ready', 'partial')) > 0 and countif(website_session_data_state in ('ready', 'partial') and website_sessions is null) = 0, sum(if(website_session_data_state in ('ready', 'partial'), website_sessions, 0)), null)\n            as website_sessions_summary__value\n    from today\n    group by 1, 2, 3\n),\n\ncurves as (\n    select\n        hours.sm_store_id,\n        hours.date,\n        hours.hour_start_local_datetime,\n        timestamp(hours.hour_start_local_datetime, hours.store_timezone) as hour_start_at,\n        hours.store_timezone,\n        hours.store_currency_code,\n        hours.is_stale,\n        metric.*\n    from hours\n    cross join unnest([\n        struct(\n            'order_count_summary' as metric_name,\n            hours.order_count_summary__state as state,\n            cast(hours.order_count_summary__value as numeric) as value,\n            cast(hours.order_count_summary__prior_day as numeric) as prior_day_value,\n            cast(hours.order_count_summary__prior_week as numeric) as prior_week_value\n        ),\n        struct(\n            'order_discounts_summary' as metric_name,\n            hours.order_discounts_summary__state as state,\n            cast(hours.order_discounts_summary__value as numeric) as value,\n            cast(hours.order_discounts_summary__prior_day as numeric) as prior_day_value,\n            cast(hours.order_discounts_summary__prior_week as numeric) as prior_week_value\n        ),\n        struct(\n            'order_gross_revenue_after_discounts_summary' as metric_name,\n            hours.order_gross_revenue_after_discounts_summary__state as state,\n            cast(hours.order_gross_revenue_after_discounts_summary__value as numeric) as value,\n            cast(hours.order_gross_revenue_after_discounts_summary__prior_day as numeric) as prior_day_value,\n            cast(hours.order_gross_revenue_after_discounts_summary__prior_week as numeric) as prior_week_value\n        ),\n        struct(\n            'order_gross_revenue_summary' as metric_name,\n            hours.order_gross_revenue_summary__state as state,\n            cast(hours.order_gross_revenue_summary__value as numeric) as value,\n            cast(hours.order_gross_revenue_summary__prior_day as numeric) as prior_day_value,\n            cast(hours.order_gross_revenue_summary__prior_week as numeric) as prior_week_value\n        ),\n        struct(\n            'total_ad_clicks' as metric_name,\n            hours.total_ad_clicks__state as state,\n            cast(hours.total_ad_clicks__value as numeric) as value,\n            cast(null as numeric) as prior_day_value,\n            cast(null as numeric) as prior_week_value\n        ),\n        struct(\n            'total_ad_impressions' as metric_name,\n            hours.total_ad_impressions__state as state,\n            cast(hours.total_ad_impressions__value as numeric) as value,\n            cast(null as numeric) as prior_day_value,\n            cast(null as numeric) as prior_week_value\n        ),\n        struct(\n            'total_ad_spend' as metric_name,\n            hours.total_ad_spend__state as state,\n            cast(hours.total_ad_spend__value as numeric) as value,\n            cast(null as numeric) as prior_day_value,\n            cast(null as numeric) as prior_week_value\n        ),\n        struct(\n            'total_ad_spend_summary' as metric_name,\n            hours.total_ad_spend_summary__state as state,\n            cast(hours.total_ad_spend_summary__value as numeric) as value,\n            cast(null as numeric) as prior_day_value,\n            cast(null as numeric) as prior_week_value\n        ),\n        struct(\n            'website_sessions_summary' as metric_name,\n            hours.website_sessions_summary__state as state,\n            cast(hours.website_sessions_summary__value as numeric) as value,\n            cast(null as numeric) as prior_day_value,\n            cast(null as numeric) as prior_week_value\n        )\n    ]) as metric\n)\n\nselect\n    sm_store_id,\n    date,\n    hour_start_local_datetime,\n    hour_start_at,\n    store_timezone,\n    store_currency_code,\n    metric_name,\n    if(is_stale, 'unavailable', state) as state,\n    if(is_stale, null, value) as value,\n    if(\n        is_stale or countif(value is null) over running > 0,\n        null,\n        sum(value) over running\n    ) as cumulative_value,\n    if(\n        is_stale or countif(prior_day_value is null) over running > 0,\n        null,\n        sum(prior_day_value) over running\n    ) as prior_day_cumulative_value,\n    if(\n        is_stale or countif(prior_week_value is null) over running > 0,\n        null,\n        sum(prior_week_value) over running\n    ) as prior_week_cumulative_value\nfrom curves\nwindow running as (\n    partition by sm_store_id, metric_name\n    order by hour_start_local_datetime\n    rows between unbounded preceding and current row\n)"
+  },
+  "digest": "bfeb12318f997681a99b99d9ddf3ec81f26b7b70a90ce32961375092a6b5548c"
+}

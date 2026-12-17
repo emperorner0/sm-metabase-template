@@ -1,79 +1,86 @@
-// Calculations come only from reporting_queries' versioned producer contract.
-// Generate SQL in memory so neither template maintains copies of metric formulas.
+// Calculations come only from reporting_queries' versioned reader contract for the
+// delivered Live table. Generate SQL in memory so the template keeps no metric formula,
+// freshness rule or state logic of its own.
 import {readFileSync} from 'node:fs';
-export const liveContract = JSON.parse(readFileSync(new URL('../contracts/live-data-v1/contract.json', import.meta.url), 'utf8'));
-const relations = {orders: 'rpt_live_orders_hourly', sessions: 'rpt_live_sessions_hourly', ads: 'rpt_live_ad_performance_daily'};
-const fields = relation => liveContract.schemas[relation].map(field => field.name);
+import {modelColumnFormat} from '../src/formats.mjs';
+export const liveReaders = JSON.parse(readFileSync(new URL('../contracts/live-hourly-v1/readers.json', import.meta.url), 'utf8'));
+export const LIVE_TABLE = liveReaders.relation;
+const columns = liveReaders.columns.map(column => column.name);
 const roster = 'SELECT sm_store_id, store_name FROM `DATASET.dim_stores` WHERE TRUE [[AND {{store}}]]';
-const scoped = (relation, column = 'smcid') => `(SELECT * FROM \`DATASET.${relation}\` WHERE ${column} IN (SELECT sm_store_id FROM roster))`;
-function reader(name, sources) {
-  const values = {'literal.as_of': 'CURRENT_TIMESTAMP()', 'literal.grain': "'day'",
-    'literal.days_ago': "IF({{live_compare}} = 'yesterday', 1, 7)",
+const live = `(SELECT * FROM \`DATASET.${LIVE_TABLE}\` WHERE sm_store_id IN (SELECT sm_store_id FROM roster))`;
+function reader(name) {
+  const values = {'literal.as_of': 'CURRENT_TIMESTAMP()',
     'array.channels': "IF({{live_channel}} = 'all', ARRAY<STRING>[], [{{live_channel}}])"};
-  return liveContract.templates[name].replace(/`\$\{relation\.([a-z_]+)\}`/g, (_, key) => {
-    if (!sources[key]) throw new Error(`Missing Live relation ${key}`);
-    return sources[key];
+  return liveReaders.templates[name].replace(/`\$\{relation\.([a-z_]+)\}`/g, (_, key) => {
+    if (key !== 'live') throw new Error(`Missing Live relation ${key}`);
+    return live;
   }).replace(/\$\{([a-z_.]+)\}/g, (_, key) => {
     if (!values[key]) throw new Error(`Missing Live value ${key}`);
     return values[key];
   });
 }
+const sqlString = value => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+const comparison = (prefix = '') => `IF({{live_compare}} = 'yesterday', ${prefix}prior_day_value, ${prefix}prior_week_value)`;
+const families = {orders: 'Live sales', sessions: 'Live sessions', ads: 'Live advertising'};
+const familyMetrics = family => liveReaders.metrics.filter(metric => metric.family === family);
+// A family's state is that of its first simple metric, which reads only that family.
+const stateMetric = family => familyMetrics(family).find(metric => metric.type === 'simple');
+const display = metric => ({column_title: metric.label, ...modelColumnFormat(metric.value_format).settings});
 const common = {table: 'dim_stores', live: true, currencyBasis: 'source',
-  description: 'Live · provisional. Each store keeps its own date, timezone and currency. A recent check confirms availability, not completeness. Refresh this dashboard every minute while viewing it. Historical values use settled Core.',
-  requires: {dim_stores: ['sm_store_id', 'store_name'], rpt_live_status: fields('rpt_live_status')}};
-function today(family) {
-  const daily = reader('reader_' + family, {status: scoped('rpt_live_status'), metrics: scoped(relations[family])});
-  return family === 'ads' ? reader('reader_today_ads', {daily: '(' + daily + ')'}) : daily;
-}
-export const liveQuestions = Object.entries(relations).map(([family, relation]) => ({
-  ...common, key: 'live_' + family, name: {orders: 'Live sales', sessions: 'Live sessions', ads: 'Live account-date spend'}[family],
-  requires: {...common.requires, [relation]: fields(relation)},
-  columns: Object.fromEntries(liveContract.metrics.filter(m => m.family === family).map(m => [m.column, {column_title: m.label, decimals: m.money ? 2 : 0}])),
-  sql: `WITH roster AS (${roster}), daily AS (${today(family)}), summary AS (${reader('reader_summary_' + family, {daily: 'daily'})})
-    SELECT roster.store_name, summary.* FROM summary JOIN roster ON summary.smcid = roster.sm_store_id
-    WHERE date = CURRENT_DATE(reporting_timezone) ORDER BY roster.store_name, smcid`,
+  description: 'Live · provisional. Each store keeps its own date, timezone and currency, and its figures run through the hour each source is captured to. Refresh this dashboard every minute while viewing it. Earlier dates read settled Core.',
+  requires: {dim_stores: ['sm_store_id', 'store_name'], [LIVE_TABLE]: columns}};
+export const liveQuestions = Object.entries(families).map(([family, name]) => ({
+  ...common, key: 'live_' + family, name,
+  columns: Object.fromEntries(familyMetrics(family).flatMap(metric => [
+    [metric.name, display(metric)],
+    ...(metric.comparisons.length ? [[metric.name + '__comparison', {...display(metric), column_title: metric.label + ' (comparison)'}]] : []),
+  ])),
+  // One row per store; each of the family's metrics a column, with its settled comparison
+  // through the same part of the day where it has one.
+  sql: `WITH roster AS (${roster}), today AS (${reader('reader_today')})
+    SELECT roster.store_name, today.sm_store_id, ANY_VALUE(today.date) AS date, ANY_VALUE(today.store_currency_code) AS currency_code,
+      ${familyMetrics(family).flatMap(metric => [
+        `MAX(IF(today.metric_name = ${sqlString(metric.name)}, today.value, NULL)) AS ${metric.name}`,
+        ...(metric.comparisons.length ? [`MAX(IF(today.metric_name = ${sqlString(metric.name)}, ${comparison('today.')}, NULL)) AS ${metric.name}__comparison`] : []),
+      ]).join(',\n      ')},
+      MAX(IF(today.metric_name = ${sqlString(stateMetric(family).name)}, today.state, NULL)) AS state,
+      MAX(IF(today.metric_name = ${sqlString(stateMetric(family).name)}, today.reason, NULL)) AS reason,
+      MAX(IF(today.metric_name = ${sqlString(stateMetric(family).name)}, today.captured_through, NULL)) AS captured_through
+    FROM today JOIN roster ON today.sm_store_id = roster.sm_store_id
+    GROUP BY roster.store_name, today.sm_store_id ORDER BY roster.store_name, today.sm_store_id`,
 }));
-for (const historical of [false, true]) for (const measure of ["sales", "orders"]) {
-  const relation = historical ? 'obt_orders' : relations.orders;
-  liveQuestions.push({...common, key: (historical ? 'live_pacing_history' : 'live_pacing') + (measure === 'orders' ? '_orders' : ''),
-    name: `${historical ? 'Settled' : 'Today'} ${measure} pacing`,
-    display: 'line', settings: {'graph.dimensions': ['hour_start_at', 'smcid'], 'graph.metrics': [measure === 'sales' ? 'cumulative_sales' : 'cumulative_order_count'], 'graph.y_axis.title_text': measure === 'sales' ? 'Cumulative gross after discounts' : 'Cumulative orders'},
-    requires: {...common.requires, [relation]: historical ? ['sm_store_id', 'sm_order_key', 'order_processed_at', 'order_processed_at_local_datetime', 'order_net_revenue_before_refunds', 'is_order_sm_valid', 'sm_channel'] : fields(relation)},
+for (const [suffix, metric, measure] of [['', 'order_gross_revenue_after_discounts_summary', 'sales'], ['_orders', 'order_count_summary', 'order_count']]) {
+  const definition = liveReaders.metrics.find(m => m.name === metric);
+  const title = measure === 'sales' ? 'Cumulative gross after discounts' : 'Cumulative orders';
+  liveQuestions.push({...common, key: 'live_pacing' + suffix,
+    name: measure === 'sales' ? 'Sales pacing' : 'Orders pacing',
+    display: 'line', settings: {'graph.dimensions': ['hour_start_at', 'sm_store_id'],
+      'graph.metrics': ['cumulative_' + measure, 'comparison_cumulative_' + measure], 'graph.y_axis.title_text': title},
     // Keep store and absolute hour visible. A chart cannot combine different stores/currencies.
-    columns: {cumulative_sales: {column_title: 'Cumulative gross after discounts', decimals: 2}, cumulative_order_count: {column_title: 'Cumulative orders', decimals: 0}},
-    sql: `WITH roster AS (${roster}), curve AS (${reader(historical ? 'reader_pacing_core_hourly' : 'reader_pacing_live_hourly',
-      {status: scoped('rpt_live_status'), orders: scoped(relation, historical ? 'sm_store_id' : 'smcid')})})
-      SELECT roster.store_name, curve.*, FORMAT_TIMESTAMP('%H:%M %z', hour_start_at, reporting_timezone) AS hour_label
-      FROM curve JOIN roster ON curve.smcid = roster.sm_store_id ORDER BY smcid, hour_start_at`,
+    columns: {['cumulative_' + measure]: {...display(definition), column_title: title},
+      ['comparison_cumulative_' + measure]: {...display(definition), column_title: title + ' (comparison)'}},
+    sql: `WITH roster AS (${roster}), curve AS (${reader('reader_hourly')})
+      SELECT roster.store_name, curve.sm_store_id, curve.hour_start_at, curve.store_currency_code AS currency_code,
+        FORMAT_TIMESTAMP('%H:%M %z', curve.hour_start_at, curve.store_timezone) AS hour_label,
+        curve.cumulative_value AS cumulative_${measure},
+        IF({{live_compare}} = 'yesterday', curve.prior_day_cumulative_value, curve.prior_week_cumulative_value) AS comparison_cumulative_${measure}
+      FROM curve JOIN roster ON curve.sm_store_id = roster.sm_store_id
+      WHERE curve.metric_name = ${sqlString(metric)} AND curve.cumulative_value IS NOT NULL
+      ORDER BY curve.sm_store_id, curve.hour_start_at`,
   });
 }
-liveQuestions.push({...common, key: 'live_mer', name: 'Provisional MER',
-  description: common.description + ' Gross after discounts divided by spend; withheld for missing money, zero spend or incompatible date boundaries. The older spend capture is shown.',
-  requires: {...common.requires, [relations.orders]: fields(relations.orders), [relations.ads]: fields(relations.ads)},
-  columns: {provisional_mer: {column_title: 'Provisional MER', decimals: 2}},
-  sql: `WITH roster AS (${roster}), sales AS (${today('orders')}), ads AS (${today('ads')}),
-    ratios AS (${reader('reader_mer', {sales: 'sales', ads: 'ads'})})
-    SELECT roster.store_name, ratios.* FROM ratios JOIN roster ON ratios.smcid = roster.sm_store_id
-    JOIN sales USING(smcid,date) WHERE ratios.date = CURRENT_DATE(sales.reporting_timezone) ORDER BY ratios.smcid`,
-});
 liveQuestions.push({...common, key: 'live_status', name: 'Live availability and freshness',
-  description: common.description + ' Stores without Live are explicitly listed. Status older than ten minutes is unknown. Missing historical confirmation means no comparison.',
-  sql: `WITH roster AS (${roster}),
-    latest_status AS (
-      SELECT status.* FROM \`DATASET.rpt_live_status\` status
-      WHERE status.smcid IN (SELECT sm_store_id FROM roster)
-        AND (status.date = CURRENT_DATE(IF(status.metric_family = 'ads', COALESCE(status.source_timezone, status.reporting_timezone), status.reporting_timezone))
-          OR (status.date = DATE_SUB(CURRENT_DATE(IF(status.metric_family = 'ads', COALESCE(status.source_timezone, status.reporting_timezone), status.reporting_timezone)), INTERVAL 1 DAY)
-            AND status.checked_at BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND)))
-      QUALIFY ROW_NUMBER() OVER (PARTITION BY status.smcid, status.metric_family, status.source_system, status.source_account_id ORDER BY status.date DESC, status.checked_at DESC) = 1
-    )
-    SELECT roster.store_name, roster.sm_store_id,
-      status.date, status.reporting_timezone, status.source_timezone, status.metric_family, status.source_system,
-      CASE WHEN status.smcid IS NULL THEN 'not_enabled'
-        WHEN status.checked_at IS NULL OR status.checked_at NOT BETWEEN TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) AND TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 60 SECOND) THEN 'unknown'
-        ELSE status.state END AS state,
-      status.reason, status.checked_at, status.available_from, status.published_capture_started_at,
-      status.core_confirmed_through, CURRENT_TIMESTAMP() AS queried_at
-    FROM roster LEFT JOIN latest_status status ON status.smcid = roster.sm_store_id
-    ORDER BY roster.store_name, status.metric_family, status.source_system`,
+  description: common.description + ' Stores without Live are listed. A build older than the readers\' freshness window is stale, and a missing settled day means no comparison.',
+  sql: `WITH roster AS (${roster}), today AS (${reader('reader_today')}),
+    present AS (SELECT DISTINCT sm_store_id FROM ${live}),
+    families AS (SELECT * FROM UNNEST([${Object.keys(families).map(family =>
+      `STRUCT(${sqlString(family)} AS family, ${sqlString(stateMetric(family).name)} AS metric_name)`).join(', ')}]))
+    SELECT roster.store_name, roster.sm_store_id, families.family,
+      CASE WHEN present.sm_store_id IS NULL THEN 'not_enabled' ELSE COALESCE(today.state, 'unavailable') END AS state,
+      CASE WHEN present.sm_store_id IS NULL THEN NULL ELSE COALESCE(today.reason, IF(today.state IS NULL, 'not_yet_captured', NULL)) END AS reason,
+      today.captured_through, today.table_built_at, CURRENT_TIMESTAMP() AS queried_at
+    FROM roster CROSS JOIN families
+    LEFT JOIN present ON present.sm_store_id = roster.sm_store_id
+    LEFT JOIN today ON today.sm_store_id = roster.sm_store_id AND today.metric_name = families.metric_name
+    ORDER BY roster.store_name, families.family`,
 });
