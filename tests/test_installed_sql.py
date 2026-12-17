@@ -1775,14 +1775,15 @@ class InstalledSql(unittest.TestCase):
             1.0 sm_first_touch_revenue, 1.0 sm_linear_revenue, 1.0 sm_last_touch_revenue, 2.0 ad_platform_reported_revenue
           FROM (VALUES ('meta_ads','1','Tote','prospecting',10), ('facebook_ads','1','Tote','prospecting',5),
                        ('google_ads','2',NULL,'prospecting',4), ('google_ads','3','Search','brand',100),
-                       ('meta_ads','4','Bag','prospecting',2), ('meta_ads','5','Bag','prospecting',1)) t(platform,id,name,tactic,spend)
+                       ('meta_ads','90000000535607','Bag','prospecting',2), ('meta_ads','5','Bag','prospecting',1),
+                       ('meta_ads',NULL,'No ID','prospecting',50)) t(platform,id,name,tactic,spend)
         """)
         ads = query(self.db, "mta_ads", store="sm_store_id='a'", date="date = DATE '2020-10-12'")
         # Meta's two stored codes are one platform, so one ad ID is one row; brand campaigns get no credit;
-        # a name two ads share starts with each one's ID.
+        # a name two ads share starts with the end of each one's ID; a row without an ad ID is not an ad.
         self.assertEqual([(r["platform"], r["ad_id"], r["ad_name"], r["spend"]) for r in ads],
                          [("Meta", "1", "Tote", 15), ("Google", "2", "Unnamed ad", 4),
-                          ("Meta", "4", "4 · Bag", 2), ("Meta", "5", "5 · Bag", 1)])
+                          ("Meta", "90000000535607", "#535607 · Bag", 2), ("Meta", "5", "#5 · Bag", 1)])
         self.assertEqual({r["ad_count"] for r in ads}, {4})
 
     def test_mta_shows_channels_as_words_and_filters_by_either_name(self):
