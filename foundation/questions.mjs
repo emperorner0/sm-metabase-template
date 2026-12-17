@@ -55,10 +55,7 @@ const SHIPPING = {[ORDERS]: ['order_shipping_country_code', 'order_shipping_stat
  * table its questions read, published or not, so every such table needs an entry here.
  */
 export const SOURCES = {
-  rpt_live_status: ["Live availability", "Live data"],
-  rpt_live_orders_hourly: ["Live sales", "Shopify"],
-  rpt_live_sessions_hourly: ["Live sessions", "GA4 or Audiense"],
-  rpt_live_ad_performance_daily: ["Live spend", "your ad platforms"],
+  rpt_live_executive_summary_hourly: ["Live activity", "Live data"],
   [SUMMARY]: ['Commerce summary', 'your store'], [ADS]: ['Paid marketing', 'your ad platforms'],
   [ASSETS]: ['Creative assets', 'your ad platforms'], dim_stores: ['Store details', 'your store'],
   [ORDERS]: ['Orders', 'your store'], [ORDER_LINES]: ['Order items', 'your store'], [COHORTS]: ['Retention', 'your store'],
@@ -954,10 +951,10 @@ const start = (key, row, col, size_y) => {
 function baseDashboards() {
   return [
     {key: 'dashboard:live', label: 'Today (Live)', name: 'SourceMedium Today (Live)',
-      description: 'Live · provisional. Store-local today, with settled historical sales through the same local time. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
+      description: 'Live · provisional. Store-local today, with settled sales and orders through the same part of the day. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
       tabs: [], cards: [layout('live_orders', 0, 0, 24, 5), layout('live_sessions', 5, 0, 12, 5),
-        layout('live_ads', 5, 12, 12, 5), layout('live_mer', 10, 0, 24, 4),
-        layout('live_pacing', 14, 0, 12, 9), layout('live_pacing_history', 14, 12, 12, 9), layout('live_pacing_orders', 23, 0, 12, 9), layout('live_pacing_history_orders', 23, 12, 12, 9), layout('live_status', 32, 0, 24, 7)]},
+        layout('live_ads', 5, 12, 12, 5),
+        layout('live_pacing', 10, 0, 12, 9), layout('live_pacing_orders', 10, 12, 12, 9), layout('live_status', 19, 0, 24, 7)]},
     {key: 'dashboard:summary', name: 'SourceMedium executive summary',
       description: 'Summary-system KPIs, every sales channel by default, against Compare with and Second comparison. Use one reporting currency and consistent calendars. Shared SQL snippets and visual-builder metrics use the same catalog definitions.',
       tabs: ['Overview', 'Business review'], cards: [

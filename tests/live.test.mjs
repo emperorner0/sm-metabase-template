@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {liveContract, liveQuestions} from '../foundation/live.mjs';
+import {LIVE_TABLE, liveReaders, liveQuestions} from '../foundation/live.mjs';
 import {definitions, foundationSql} from '../src/foundation.mjs';
 import {installedQuery} from '../src/content.mjs';
 import {readLiveCapability} from '../src/http.mjs';
@@ -9,10 +9,9 @@ import {options, fakeMetabase} from './fixtures.mjs';
 import {snapshot, makePlan} from '../src/snapshot.mjs';
 import {applyPlan} from '../src/apply.mjs';
 const tables = [{name: 'dim_stores', schema: options.dataset, fields: ['sm_store_id', 'store_name'].map((name, id) => ({name, id}))},
-  ...Object.entries(liveContract.schemas).map(([name, fields]) => ({name, schema: options.dataset, fields: fields.map((field, id) => ({...field, id}))})),
-  {name: 'obt_orders', schema: options.dataset, fields: liveQuestions.find(q => q.key === 'live_pacing_history').requires.obt_orders.map((name,id) => ({name,id}))}];
+  {name: LIVE_TABLE, schema: options.dataset, fields: liveReaders.columns.map((field, id) => ({...field, id}))}];
 const catalog = {models: [], metrics: [], unavailable: []};
-test('Live cards bind canonical readers independently, retain per-store context and standalone scope', () => {
+test('Live cards bind the contract readers over the selected stores, with no formula of their own', () => {
   const sql = foundationSql();
   const built = definitions(catalog, tables, sql, {...options, live: {ready: true}});
   for (const question of liveQuestions) {
@@ -22,19 +21,30 @@ test('Live cards bind canonical readers independently, retain per-store context 
     assert.ok(!card.dataset_query.native.query.includes('${'), question.key);
     assert.match(card.dataset_query.native.query, /dim_stores`\.sm_store_id = \{\{store\}\}/);
     assert.equal(card.dataset_query.native['template-tags'].store.required, true);
+    // Every card reads the delivered table through the store roster, and nothing else Live.
+    assert.match(sql[question.key], new RegExp(`${LIVE_TABLE}\` WHERE sm_store_id IN \\(SELECT sm_store_id FROM roster\\)`));
+    assert.ok(!/rpt_live_(status|orders_hourly|sessions_hourly|ad_performance_daily)/.test(sql[question.key]), question.key);
   }
-  assert.ok(!sql.live_orders.includes('rpt_live_sessions_hourly'));
-  assert.ok(!sql.live_sessions.includes('rpt_live_orders_hourly'));
-  assert.ok(!sql.live_ads.includes('rpt_live_orders_hourly'));
-  assert.match(sql.live_orders, /from daily group by 1, 2, 3/i);
-  for (const key of ['live_ads', 'live_mer']) assert.match(sql[key], /current_report/);
-  assert.match(sql.live_status, /COALESCE\(status.source_timezone, status.reporting_timezone\)/);
-  assert.match(sql.live_status, /not_enabled/);
-  assert.match(sql.live_status, /status\.checked_at IS NULL OR status\.checked_at NOT BETWEEN TIMESTAMP_SUB\(CURRENT_TIMESTAMP\(\), INTERVAL 600 SECOND\) AND TIMESTAMP_ADD\(CURRENT_TIMESTAMP\(\), INTERVAL 60 SECOND\) THEN 'unknown'/);
-  assert.match(sql.live_status, /DATE_SUB\(CURRENT_DATE\(IF\(status\.metric_family = 'ads', COALESCE\(status\.source_timezone, status\.reporting_timezone\), status\.reporting_timezone\)\), INTERVAL 1 DAY\)/);
-  assert.match(sql.live_status, /QUALIFY ROW_NUMBER\(\) OVER \(PARTITION BY status\.smcid, status\.metric_family, status\.source_system, status\.source_account_id ORDER BY status\.date DESC/);
-  assert.match(sql.live_pacing_history, /core_confirmed_through/);
-  assert.match(sql.live_pacing_history, /FORMAT_TIMESTAMP\('%H:%M %z'/);
+  assert.deepEqual(liveQuestions.map(q => q.key),
+    ['live_orders', 'live_sessions', 'live_ads', 'live_pacing', 'live_pacing_orders', 'live_status']);
+  // Each family card shows exactly the contract's metrics of that family, and a
+  // comparison only where the contract offers one.
+  for (const family of ['orders', 'sessions', 'ads']) {
+    const metrics = liveReaders.metrics.filter(m => m.family === family);
+    for (const metric of metrics) {
+      assert.match(sql['live_' + family], new RegExp(`AS ${metric.name}\\b`));
+      assert.equal(new RegExp(`AS ${metric.name}__comparison`).test(sql['live_' + family]), metric.comparisons.length > 0, metric.name);
+    }
+  }
+  assert.match(sql.live_orders, /IF\(\{\{live_compare\}\} = 'yesterday', today\.prior_day_value, today\.prior_week_value\)/);
+  assert.match(sql.live_ads, /marketing_efficiency_ratio_gross_after_discounts_summary/);
+  assert.match(sql.live_pacing, /curve\.metric_name = 'order_gross_revenue_after_discounts_summary'/);
+  assert.match(sql.live_pacing_orders, /curve\.metric_name = 'order_count_summary'/);
+  assert.match(sql.live_pacing, /FORMAT_TIMESTAMP\('%H:%M %z'/);
+  assert.match(sql.live_status, /'not_enabled'/);
+  assert.match(sql.live_status, /'not_yet_captured'/);
+  // The freshness rule is the readers' own.
+  assert.match(sql.live_orders, new RegExp(`interval ${liveReaders.policy.stale_after_seconds} second`));
   assert.ok(!installedQuery(liveQuestions[0], sql.live_orders, {...options}).includes('DATASET.'));
 });
 test('absence, disable and unknown capability remove Live placements without removing Core definitions', () => {
@@ -59,18 +69,24 @@ test('cache checks are read-only and reject adaptive, unknown and truncated poli
     assert.ok(calls.every(([method]) => method === 'GET'));
   }
 });
-test('current status is re-read and a disabled store is never inferred from relation existence', async () => {
-  for (const enabled of [true, false]) {
+test('a current build turns Live on, and only a fresh empty write turns it off', async () => {
+  for (const [enabled, disabled, expected] of [[true, false, {ready: true}], [false, true, {disabled: true}], [false, false, {}]]) {
     const api = async (method, path, body) => {
       if (path === '/api/session/properties') return {version: {tag: 'v0.65.3'}};
       if (path === '/api/cache?model=root') return {data: [{strategy: {type: 'nocache'}}]};
       assert.equal(method, 'POST'); assert.equal(path, '/api/dataset');
-      assert.match(body.native.query, /checked_at BETWEEN/);
-      assert.match(body.native.query, /AND smcid = "store-a"/);
-      return response(enabled);
+      assert.match(body.native.query, new RegExp(`table_built_at >= TIMESTAMP_SUB\\(CURRENT_TIMESTAMP\\(\\), INTERVAL ${liveReaders.policy.stale_after_seconds} SECOND\\)`));
+      assert.match(body.native.query, /__TABLES__` WHERE table_id = "rpt_live_executive_summary_hourly"/);
+      assert.match(body.native.query, /AND sm_store_id = "store-a"/);
+      return {status: 'completed', data: {cols: [{name: 'enabled'}, {name: 'disabled'}], rows: [[enabled, disabled]]}};
     };
-    assert.equal((await readLiveCapability(api, tables, options)).ready, enabled);
+    const result = await readLiveCapability(api, tables, options);
+    assert.equal(result.ready, expected.ready === true);
+    assert.equal(result.disabled, expected.disabled);
   }
+  // Without the delivered table Live is neither on nor off.
+  const absent = await readLiveCapability(async () => assert.fail('no call'), tables.filter(t => t.name !== LIVE_TABLE), options);
+  assert.deepEqual([absent.ready, absent.disabled], [false, undefined]);
 });
 test('enterprise caching checks all overriding levels and a permissions failure remains unknown', async () => {
   const seen = [];
@@ -84,23 +100,22 @@ test('enterprise caching checks all overriding levels and a permissions failure 
   assert.equal(seen.at(-1), '/api/cache?model=question');
 });
 
-test('every Live measure uses producer precision and retains per-row currency despite install currency', () => {
+test('every Live measure takes its contract format and label, and keeps each row currency', () => {
   const built = definitions(catalog, tables, foundationSql(), {...options,
     money: reportingMoney('EUR'), live: {ready: true}});
   const card = key => built.nodes.find(node => node.key === 'question:' + key).body();
   const setting = (key, column) => card(key).visualization_settings.column_settings[JSON.stringify(['name', column])];
-  for (const metric of liveContract.metrics) {
-    const display = setting('live_' + metric.family, metric.column);
-    assert.equal(display.decimals, metric.money ? 2 : 0, metric.column);
+  for (const metric of liveReaders.metrics) {
+    const display = setting('live_' + metric.family, metric.name);
     assert.equal(display.column_title, metric.label);
+    if (metric.value_format === 'percent') assert.equal(display.number_style, 'percent', metric.name);
+    if (['currency', 'ratio'].includes(metric.value_format)) assert.equal(display.decimals, 2, metric.name);
   }
-  for (const key of ['live_pacing', 'live_pacing_orders', 'live_pacing_history', 'live_pacing_history_orders']) {
-    assert.equal(setting(key, 'cumulative_sales').decimals, 2);
-    assert.equal(setting(key, 'cumulative_order_count').decimals, 0);
-  }
-  assert.equal(setting('live_mer', 'provisional_mer').decimals, 2);
+  assert.equal(setting('live_pacing', 'cumulative_sales').decimals, 2);
+  assert.equal(setting('live_pacing', 'comparison_cumulative_sales').decimals, 2);
+  assert.equal(setting('live_pacing_orders', 'cumulative_order_count').column_title, 'Cumulative orders');
   for (const question of liveQuestions) {
-    for (const settings of Object.values(card(question.key).visualization_settings.column_settings)) {
+    for (const settings of Object.values(card(question.key).visualization_settings.column_settings ?? {})) {
       assert.equal(settings.currency, undefined, question.key + ' must retain the row currency');
     }
   }
@@ -152,24 +167,17 @@ test('archive only on explicit disable and restore the same managed IDs', async 
   assert.equal(cards.get(card.id).name, 'My edits');
 });
 
-test('stale disabled rows do not return disabled and global enable-query-caching without nocache withholds Live', async () => {
-  let query = '';
-  const staleApi = async (_method, path, body) => {
+test('a stale build never archives Live, and global enable-query-caching without nocache withholds it', async () => {
+  const staleApi = async (_method, path) => {
     if (path === '/api/session/properties') return {version: {tag: 'v0.65.3'}};
     if (path === '/api/cache?model=root') return {data: [{strategy: {type: 'nocache'}}]};
-    if (path === '/api/dataset') {
-      query = body.native.query;
-      // Stale disabled rows (checked_at older than 600s) evaluate disabled=false in BigQuery.
-      return {status: 'completed', data: {cols: [{name: 'enabled'}, {name: 'disabled'}], rows: [[false, false]]}};
-    }
+    // An old build: no current rows, and no fresh write.
+    if (path === '/api/dataset') return {status: 'completed', data: {cols: [{name: 'enabled'}, {name: 'disabled'}], rows: [[false, false]]}};
     throw Error('Unexpected call: ' + path);
   };
   const staleResult = await readLiveCapability(staleApi, tables, options);
   assert.equal(staleResult.ready, false);
   assert.equal(staleResult.disabled, undefined);
-  assert.match(query, /state = 'disabled'\s+AND checked_at BETWEEN TIMESTAMP_SUB\(CURRENT_TIMESTAMP\(\), INTERVAL 600 SECOND\) AND TIMESTAMP_ADD\(CURRENT_TIMESTAMP\(\), INTERVAL 60 SECOND\)/);
-  assert.match(query, /date >= DATE_SUB\(CURRENT_DATE\(IF\(metric_family = 'ads', COALESCE\(source_timezone, reporting_timezone\), reporting_timezone\)\), INTERVAL 1 DAY\)/);
-  assert.match(query, /checked_at BETWEEN TIMESTAMP_SUB\(CURRENT_TIMESTAMP\(\), INTERVAL 600 SECOND\) AND TIMESTAMP_ADD\(CURRENT_TIMESTAMP\(\), INTERVAL 60 SECOND\)\) > 0 AS enabled/);
 
   // Stale capability must not archive existing Live objects.
   const {api, cards, dashboards} = fakeMetabase();
@@ -256,24 +264,4 @@ test('unrelated cache overrides do not withhold Live and only positive evidence 
   assert.equal((await readLiveCapability(api, tables, {...options, database: 999})).disabled, undefined);
   const ownership = {objects: {'question:live_orders': {id: 999}}};
   assert.equal((await readLiveCapability(api, tables, {...options, ownership})).disabled, undefined);
-});
-
-test('late sync verifies all parked definitions before archive', async () => {
-  const expected = Object.entries(liveContract.empty_view_sha256);
-  assert.equal(expected.length, 3);
-  let views = expected;
-  const api = async (_method, path, body) => {
-    if (path === '/api/session/properties') return {version: {tag: 'v0.65.3'}};
-    if (path === '/api/cache?model=root') return {data: [{strategy: {type: 'nocache'}}]};
-    const query = body.native.query;
-    const [names, rows] = query.includes('INFORMATION_SCHEMA.VIEWS')
-      ? [['table_name','digest'], views]
-      : [['enabled','disabled','parked'], [[false,false,true]]];
-    return {status: 'completed', data: {cols: names.map(name => ({name})), rows}};
-  };
-  assert.equal((await readLiveCapability(api, tables, options)).disabled, true);
-  views = expected.slice(1);
-  assert.equal((await readLiveCapability(api, tables, options)).disabled, undefined);
-  views = [...views, [expected[0][0], 'active']];
-  assert.equal((await readLiveCapability(api, tables, options)).disabled, undefined);
 });
