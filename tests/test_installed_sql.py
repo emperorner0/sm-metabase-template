@@ -1807,6 +1807,41 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([r["distinct_values"] for r in query(self.db, "mta_depth", mta_min_values="3", **scope)],
                          ["3", "10 or more"])
 
+    def test_mta_shows_channels_as_words_and_filters_by_either_name(self):
+        # One journey: a touch and its purchase row, the same value in every dimension.
+        def dims(value, plural=False):
+            names = ["marketing_channels", "ads", "campaigns", "ad_groups", "landing_pages", "email_sms"] if plural \
+                else ["marketing_channel", "ad", "campaign", "ad_group", "landing_page", "email_sms"]
+            return "struct_pack(" + ", ".join(f"{n} := {value}" for n in names) + ")"
+        self.db.execute(f"""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT 'a' sm_store_id, 1 purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+            IF(purchase,'purchase','visit') sm_event_name, 100::decimal(18,2) purchase_order_revenue,
+            {dims("IF(purchase, NULL, 'google_search_non_brand')")} dimension_value,
+            {dims("IF(purchase, 0, 100)::decimal(18,2)")} first_touch_revenue_impact,
+            {dims("IF(purchase, 0, 100)::decimal(18,2)")} last_touch_revenue_impact,
+            {dims("IF(purchase, 0, 100)::double")} linear_revenue_impact,
+            {dims("IF(purchase, 0, 1)")} first_touch_conversion_impact,
+            {dims("IF(purchase, 0, 1)")} last_touch_conversion_impact,
+            {dims("IF(purchase, 0, 1)::double")} linear_conversion_impact,
+            {dims("true", plural=True)} sm_is_purchase_attributable_by,
+            {dims("1", plural=True)} unique_dimension_value_count,
+            {dims("2")} days_to_conversion
+          FROM (VALUES (true),(false)) rows(purchase)
+        """)
+        scope = dict(store="sm_store_id='a'", mta_min_values="1", date="CAST(purchase_local_datetime AS DATE) = DATE '2020-10-12'")
+        channel = dict(scope, mta_dimension="'marketing_channel'")
+        self.assertEqual([r["dimension_value"] for r in query(self.db, "mta_models", **channel)], ["Google search non brand"])
+        self.assertEqual([r["first_value"] for r in query(self.db, "mta_days", **channel)], ["Google search non brand"])
+        for typed in ("'google_search_non_brand'", "'Google search non brand'"):
+            self.assertEqual(len(query(self.db, "mta_models", mta_first_value=typed, mta_last_value=typed, **channel)), 1)
+        self.assertEqual(query(self.db, "mta_models", mta_first_value="'Meta'", **channel), [])
+        # Other dimensions show and match exactly what is stored.
+        ad = dict(scope, mta_dimension="'ad'")
+        self.assertEqual([r["dimension_value"] for r in query(self.db, "mta_models", **ad)], ["google_search_non_brand"])
+        self.assertEqual(query(self.db, "mta_models", mta_first_value="'Google search non brand'", **ad), [])
+
     def test_attribution_keeps_missing_conflicting_and_duplicate_evidence(self):
         self.db.execute("""
           CREATE TABLE tenant_sm_transformed_v2.obt_orders AS

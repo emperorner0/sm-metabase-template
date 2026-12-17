@@ -450,16 +450,16 @@ export const rows = {
   mta_model_totals:[{modeled_purchases:3460,attributable_revenue:519000}],
   mta_depth:[['1',2960,441000],['2',430,66000],['3',70,12000]].map(([distinct_values,purchases,revenue]) =>
     ({distinct_values,purchases,purchase_share:purchases/3460,revenue})),
-  mta_models:[['organic_search',168000,161000,152000,1120,1080,1010],['email',142000,149000,155000,960,1000,1050],
-    ['meta',98000,92000,88000,640,610,580],['google_search_non_brand',62000,66000,70000,420,440,470],['sms',49000,51000,54000,320,350,350]]
+  mta_models:[['Organic search',168000,161000,152000,1120,1080,1010],['Email',142000,149000,155000,960,1000,1050],
+    ['Meta',98000,92000,88000,640,610,580],['Google search non brand',62000,66000,70000,420,440,470],['Sms',49000,51000,54000,320,350,350]]
     .map(([dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions]) =>
       ({dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions})),
-  mta_days:[['organic_search',1180,4.9,171000],['email',990,15.9,148000],['meta',640,8.7,97000],['sms',330,26,50000]]
+  mta_days:[['Organic search',1180,4.9,171000],['Email',990,15.9,148000],['Meta',640,8.7,97000],['Sms',330,26,50000]]
     .map(([first_value,purchases,average_days,revenue]) => ({first_value,purchases,average_days,revenue})),
   mta_ads:[
-    {image_url:null,platform:'meta_ads',ad_id:'6885605',ad_name:'Tote in motion',campaign:'Summer',tactic:'prospecting',spend:7318.22,first_revenue:8421.91,
+    {image_url:null,platform:'Meta',ad_id:'6885605',ad_name:'Tote in motion',campaign:'Summer',tactic:'prospecting',spend:7318.22,first_revenue:8421.91,
       linear_revenue:7455.46,last_revenue:7031.52,platform_revenue:19085.69,first_roas:8421.91/7318.22,linear_roas:7455.46/7318.22,last_roas:7031.52/7318.22,ad_count:2},
-    {image_url:null,platform:'google_ads',ad_id:'8110804',ad_name:'Canvas search',campaign:'Shopping',tactic:'prospecting',spend:2522.69,first_revenue:3636.71,
+    {image_url:null,platform:'Google',ad_id:'8110804',ad_name:'Canvas search',campaign:'Shopping',tactic:'prospecting',spend:2522.69,first_revenue:3636.71,
       linear_revenue:994.63,last_revenue:362.80,platform_revenue:4248.13,first_roas:3636.71/2522.69,linear_roas:994.63/2522.69,last_roas:362.80/2522.69,ad_count:2}],
   model_comparison:[
     {channel:'Paid search',first_credit:152,last_credit:119},

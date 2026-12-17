@@ -3,7 +3,9 @@ WITH -- Multi-touch attribution in the Model dimension (published values: market
 -- Date filter selects purchase dates and never cuts a journey's touches.
 mta_touches AS (
  SELECT sm_store_id, purchase_sm_order_key, sm_event_name='purchase' AS is_purchase, purchase_order_revenue,
-  CASE {{mta_dimension}} WHEN 'marketing_channel' THEN dimension_value.marketing_channel WHEN 'ad' THEN dimension_value.ad
+  -- Channels read as words, as in the App Starter (formatLabel): google_search_non_brand is Google search non brand.
+  CASE {{mta_dimension}} WHEN 'marketing_channel' THEN CONCAT(UPPER(SUBSTR(REPLACE(TRIM(dimension_value.marketing_channel), '_', ' '), 1, 1)),
+     SUBSTR(REPLACE(TRIM(dimension_value.marketing_channel), '_', ' '), 2)) WHEN 'ad' THEN dimension_value.ad
    WHEN 'campaign' THEN dimension_value.campaign WHEN 'ad_group' THEN dimension_value.ad_group
    WHEN 'landing_page' THEN dimension_value.landing_page WHEN 'email_sms' THEN dimension_value.email_sms END AS touch_value,
   CASE {{mta_dimension}} WHEN 'marketing_channel' THEN first_touch_revenue_impact.marketing_channel WHEN 'ad' THEN first_touch_revenue_impact.ad
@@ -51,6 +53,10 @@ mta_touches AS (
  -- attributable journey counts, including one whose distinct count is 0, as Attribution health counts it.
  SELECT * FROM mta_journeys
  WHERE purchase_rows = 1 AND attributable AND (distinct_values >= {{mta_min_values}} OR {{mta_min_values}} <= 1)
-   -- The tables show a missing value as Unknown, so the filters match it by that name.
-   [[AND COALESCE(first_value, 'Unknown') = {{mta_first_value}}]] [[AND COALESCE(last_value, 'Unknown') = {{mta_last_value}}]]
+   -- The tables show a missing value as Unknown, so the filters match it by that name. A channel matches
+   -- by its shown name or its stored code (google_search_non_brand).
+   [[AND COALESCE(first_value, 'Unknown') = IF({{mta_dimension}} = 'marketing_channel', CONCAT(UPPER(SUBSTR(REPLACE(TRIM({{mta_first_value}}), '_', ' '), 1, 1)),
+      SUBSTR(REPLACE(TRIM({{mta_first_value}}), '_', ' '), 2)), {{mta_first_value}})]]
+   [[AND COALESCE(last_value, 'Unknown') = IF({{mta_dimension}} = 'marketing_channel', CONCAT(UPPER(SUBSTR(REPLACE(TRIM({{mta_last_value}}), '_', ' '), 1, 1)),
+      SUBSTR(REPLACE(TRIM({{mta_last_value}}), '_', ' '), 2)), {{mta_last_value}})]]
 )
