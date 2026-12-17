@@ -1,6 +1,8 @@
 -- Ads matched to an ad ID (ad level), without brand campaigns, which receive no credit.
 WITH ads AS (
- SELECT source_system AS platform, ad_id, MAX(ad_name) AS ad_name, MAX(ad_campaign_name) AS campaign,
+ SELECT
+  -- @include ad_platform_name
+  AS platform, ad_id, COALESCE(MAX(ad_name), 'Unnamed ad') AS ad_name, MAX(ad_campaign_name) AS campaign,
   MAX(ad_campaign_tactic) AS tactic, MAX(ad_creative_image_url) AS image_url,
   SUM(ad_spend) AS spend, SUM(sm_first_touch_revenue) AS first_revenue, SUM(sm_linear_revenue) AS linear_revenue,
   SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue

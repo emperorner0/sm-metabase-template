@@ -62,9 +62,8 @@ delivers its tables, so a missing source never hides the others.
 | Customer service | Opened and closed tickets (spam excluded), full backlog by age, the oldest open tickets searchable by ID or subject and filtered by waiting time, priority, team or channel, first recorded agent response, resolution time for agent-handled tickets, single-message closure share and CSAT response rate | `obt_customer_support_tickets` |
 | Attribution | Primary labels on valid orders, online purchase cohorts, first, linear and last credit, order evidence and paid placements | `obt_orders`, `fct_order_attribution_signals`, `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily` |
 | Attribution health | Tracked purchases and how many each multi-touch dimension (marketing channel, ad, campaign, ad group, landing page or email/SMS) can credit, by source | `obt_purchase_journeys_with_mta_models` |
-| Model analysis | For one Model dimension and a Minimum distinct values filter: modeled purchases and attributable revenue, first, linear and last credit, and journey depth | `obt_purchase_journeys_with_mta_models` |
-| Ad creatives | Spend, first, linear and last credit and ROAS for the 200 non-brand ads with the most spend, with images and the total ad count | `rpt_ad_attribution_performance_daily` |
-| Days to conversion | Average days from the first touch to the purchase, by first-touch value, for the same modeled purchases | `obt_purchase_journeys_with_mta_models` |
+| Model analysis | For one Model dimension and a Minimum distinct values filter: modeled purchases and attributable revenue, first, linear and last credit, journey depth, and average days from the first touch to the purchase by first-touch value | `obt_purchase_journeys_with_mta_models` |
+| Ad creatives | Spend, first, linear and last credit and ROAS for the 200 non-brand ads with the most spend, one row each with its image | `rpt_ad_attribution_performance_daily` |
 | Data | Source availability per store, source freshness, the published metric catalog and the field dictionary | `sm_metadata` |
 
 **SourceMedium start here**, a dashboard of its own, lists common questions,
