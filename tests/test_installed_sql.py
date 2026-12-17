@@ -1796,7 +1796,7 @@ class InstalledSql(unittest.TestCase):
           CREATE SCHEMA tenant_sm_experimental;
           CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
           SELECT 'a' sm_store_id, 1 purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
-            IF(purchase,'purchase','visit') sm_event_name, 100::decimal(18,2) purchase_order_revenue,
+            IF(purchase,'purchase','visit') sm_event_name, 100::decimal(18,2) purchase_order_revenue, 'ga4' source_system,
             {dims("IF(purchase, NULL, 'google_search_non_brand')")} dimension_value,
             {dims("IF(purchase, 0, 100)::decimal(18,2)")} first_touch_revenue_impact,
             {dims("IF(purchase, 0, 100)::decimal(18,2)")} last_touch_revenue_impact,
@@ -1816,6 +1816,7 @@ class InstalledSql(unittest.TestCase):
         for typed in ("'google_search_non_brand'", "'Google search non brand'"):
             self.assertEqual(len(query(self.db, "mta_models", mta_first_value=typed, mta_last_value=typed, **channel)), 1)
         self.assertEqual(query(self.db, "mta_models", mta_first_value="'Meta'", **channel), [])
+        self.assertEqual([r["source_system"] for r in query(self.db, "mta_sources", **scope)], ["Ga4"])
         # Other dimensions show and match exactly what is stored.
         ad = dict(scope, mta_dimension="'ad'")
         self.assertEqual([r["dimension_value"] for r in query(self.db, "mta_models", **ad)], ["google_search_non_brand"])
