@@ -235,6 +235,43 @@ test('a recorded object that no longer exists is reported, not recreated', async
   assert.deepEqual(result.ownership.objects['question:kpis'], {kind: 'card', id});
 });
 
+test('a snapshot reads objects a few at a time and plans as if it read them in order', async () => {
+  const m = fakeMetabase(); const d = define();
+  const map = await install(m, d);
+  // A round trip of varying length, so reads overlap and later ones can finish first.
+  const object = /^\/api\/(card|dashboard|collection|native-query-snippet|metric)\/\d+/;
+  let inFlight = 0, peak = 0, started = 0;
+  const remote = async (method, path, body) => {
+    if (!object.test(path)) return m.api(method, path, body);
+    inFlight++; peak = Math.max(peak, inFlight); started++;
+    try {
+      await new Promise(resolve => setTimeout(resolve, started % 3));
+      return await m.api(method, path, body);
+    } finally { inFlight--; }
+  };
+  for (const settings of [hosted(map), options]) {
+    const instant = await snapshot(m.api, settings, d.nodes);
+    peak = 0;
+    const overlapped = await snapshot(remote, settings, d.nodes);
+    assert.equal(peak, 4);
+    assert.deepEqual([...overlapped.owned.keys()], [...instant.owned.keys()]);
+    assert.deepEqual(makePlan(d, overlapped, settings), makePlan(d, instant, settings));
+  }
+  // A failed read starts no further read and leaves none in flight; a deleted object is still reported.
+  const objects = Object.values(map.objects).length;
+  m.cards.delete(map.objects['question:kpis'].id);
+  assert.equal(makePlan(d, await snapshot(remote, hosted(map), d.nodes), hosted(map)).actions
+    .find(a => a.key === 'question:kpis').action, 'conflict');
+  // The first object read after the collection, so most reads are still to start.
+  const [, [, first]] = Object.entries(map.objects);
+  const kinds = {card: 'card', dashboard: 'dashboard', snippet: 'native-query-snippet'};
+  m.failWhen((method, path) => path.split('?')[0] === `/api/${kinds[first.kind]}/${first.id}`);
+  started = 0;
+  await assert.rejects(snapshot(remote, hosted(map), d.nodes), /Simulated transport failure/);
+  assert.equal(inFlight, 0);
+  assert.ok(started < objects, `${started} reads of ${objects}`);
+});
+
 test('a changed, foreign or invalid ownership map is refused before any write', async () => {
   const m = fakeMetabase(); const d = define();
   const map = await install(m, d);

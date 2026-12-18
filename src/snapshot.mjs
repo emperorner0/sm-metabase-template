@@ -5,6 +5,30 @@ const dimensionSummary = dimensions => (dimensions ?? []).map(d => ({name: d.nam
   .sort((a, b) => a.name.localeCompare(b.name));
 const paths = {collection: 'collection', card: 'card', dashboard: 'dashboard', snippet: 'native-query-snippet'};
 
+// A plan reads every managed object, a few hundred, and apply and the second plan read them
+// again. One at a time, each read waits out its own round trip to Metabase, which on a remote
+// instance costs more than Metabase's own work; a few at a time overlap the waits without
+// crowding a small instance.
+const READ_CONCURRENCY = 4;
+
+// read(item) for every item, at most READ_CONCURRENCY at once, answered in the items' order
+// so the plan never depends on which read finished first. The first failure starts no further
+// read and is thrown once the reads already started have settled.
+async function readEach(items, read) {
+  const results = new Array(items.length);
+  let next = 0;
+  let failed = null;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try { results[i] = await read(items[i]); } catch (error) { failed ??= {error}; }
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(READ_CONCURRENCY, items.length)}, worker));
+  if (failed) throw failed.error;
+  return results;
+}
+
 // One object as the plan compares it: a card in legacy MBQL, with a metric's dimensions.
 export async function readObject(api, kind, id) {
   if (kind !== 'card') return {...await api('GET', `/api/${paths[kind]}/${id}`), _kind: kind};
@@ -131,9 +155,11 @@ async function managedSnapshot(api, options, definitions) {
   for (const c of [...list(collections), ...list(archivedCollections)].filter(c => marker(c.description)?.scope === scope)) remember(await api('GET', `/api/collection/${c.id}`), 'collection');
   const managedCollection = owned.get('collection:foundation');
   const allCards = [...new Map([...list(cards), ...list(archivedCards)].map(c => [c.id, c])).values()];
-  for (const c of allCards.filter(c => marker(c.description)?.scope === scope)) remember(await readObject(api, 'card', c.id), 'card');
+  const managedCards = await readEach(allCards.filter(c => marker(c.description)?.scope === scope), c => readObject(api, 'card', c.id));
+  for (const card of managedCards) remember(card, 'card');
   const allDashboards = [...list(dashboards), ...list(archivedDashboards)];
-  for (const d of allDashboards.filter(d => marker(d.description)?.scope === scope)) remember(await api('GET', `/api/dashboard/${d.id}`), 'dashboard');
+  const managedDashboards = await readEach(allDashboards.filter(d => marker(d.description)?.scope === scope), d => api('GET', `/api/dashboard/${d.id}`));
+  for (const dashboard of managedDashboards) remember(dashboard, 'dashboard');
   const names = new Map(definitions.filter(n => n.kind === 'snippet').map(n => [n.body(new Map()).name, n.key]));
   for (const s of [...list(snippets), ...list(archivedSnippets)]) {
     if (marker(s.description)?.scope === scope || names.has(s.name)) remember(s, 'snippet', names.get(s.name));
@@ -187,10 +213,15 @@ async function recordedSnapshot(api, options, definitions, scope, all) {
   const map = ownershipMap(options.ownership, scope);
   const owned = new Map();
   const unmarked = new Map();
-  for (const [key, {kind, id}] of Object.entries(map.objects)) {
-    let object;
-    try { object = await readObject(api, kind, id); } catch (error) {
-      if (error.status !== 404) throw error;
+  const recorded = Object.entries(map.objects);
+  // null: the recorded object no longer exists.
+  const objects = await readEach(recorded, ([, {kind, id}]) => readObject(api, kind, id).catch(error => {
+    if (error.status !== 404) throw error;
+    return null;
+  }));
+  for (const [i, [key, {kind, id}]] of recorded.entries()) {
+    const object = objects[i];
+    if (!object) {
       unmarked.set(key, `The recorded ${kind} ${id} no longer exists; restore it or record its replacement.`);
       continue;
     }
