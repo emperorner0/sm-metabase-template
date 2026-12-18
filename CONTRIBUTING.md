@@ -87,6 +87,15 @@ and saves the map before the plan; apply saves the IDs it installed. A plan is
 stale once the map's revision changes. Without the option, ownership lines are
 discovered as before.
 
+Urchin's refresh to a new template release also sets `SM_METABASE_INCREMENTAL=1`
+on both steps. A recorded question or snippet whose ownership line is this
+install's, complete, unarchived and names the definition it would get now is
+planned unchanged from that line instead of being read. Everything else is read
+as before: dashboards, Live content, anything archived, incomplete, missing or
+redefined, and the questions on each dashboard the plan may write. An edit to a
+question the release leaves alone no longer holds the release back; the next
+full plan, Urchin's daily verification, still reports it.
+
 ## Before merging
 
 Merging to main publishes the template. Urchin follows main for hosted

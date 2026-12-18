@@ -10,6 +10,7 @@ import {applyPlan} from '../src/apply.mjs';
 import {marker, stamp, scopeFor} from '../src/ownership.mjs';
 import {main} from '../bin/sourcemedium-metabase.mjs';
 import {rows, paidRows, tables, foundationTables, options, fakeMetabase, documented} from './fixtures.mjs';
+import {LIVE_TABLE, liveReaders} from '../foundation/live.mjs';
 
 // Hosted installs pass an ownership map (options.ownership; null before the first apply).
 const sql = foundationSql();
@@ -272,6 +273,110 @@ test('a snapshot reads objects a few at a time and plans as if it read them in o
   assert.ok(started < objects, `${started} reads of ${objects}`);
 });
 
+// A template release's refresh (SM_METABASE_INCREMENTAL=1): settled questions planned from their lines.
+const release = ownership => ({...hosted(ownership), incremental: true});
+const paths = {collection: 'collection', card: 'card', dashboard: 'dashboard', snippet: 'native-query-snippet'};
+// The recorded keys a snapshot read one by one, from the calls it made.
+async function readsOf(m, d, settings) {
+  const from = m.calls.length;
+  const state = await snapshot(m.api, settings, d.nodes);
+  const keys = new Map(Object.entries(settings.ownership.objects).map(([key, {kind, id}]) => [`/api/${paths[kind]}/${id}`, key]));
+  const read = m.calls.slice(from).filter(c => c.method === 'GET').map(c => keys.get(c.path.split('?')[0])).filter(Boolean);
+  return {plan: makePlan(d, state, settings), read: [...new Set(read)].sort()};
+}
+const redefine = (d, key, change) => ({...d, nodes: d.nodes.map(n => n.key === key ? change(n) : n)});
+
+test('a release refresh reads only what it may change, and plans and installs as a full read does', async () => {
+  let d = full();
+  const [reference, quick] = [fakeMetabase(), fakeMetabase()];
+  const map = await install(reference, d);
+  assert.deepEqual(await install(quick, d), map);
+  const dashboards = Object.keys(map.objects).filter(key => key.startsWith('dashboard:'));
+  const placed = key => d.nodes.find(n => n.key === key).dependencies.filter(k => map.objects[k]?.kind === 'card');
+  const steps = [
+    ['no change', d => d, []],
+    ['a question', d => redefine(d, 'question:kpis', n => ({...n, body: ids => ({...n.body(ids), description: 'Updated by SourceMedium.'})})), ['question:kpis']],
+    ['a metric', d => redefine(d, 'metric:order_net_revenue_summary', n => ({...n, dimensions: [...n.dimensions].reverse()})), ['metric:order_net_revenue_summary']],
+    // A dashboard it writes maps its filters to each of its questions.
+    ['a dashboard', d => { d.nodes.find(n => n.key === 'dashboard:summary').layout.description += ' Updated.'; return d; }, placed('dashboard:summary')],
+  ];
+  for (const [name, change, redefined] of steps) {
+    d = change(d);
+    const expected = await readsOf(reference, d, hosted(map));
+    const actual = await readsOf(quick, d, release(map));
+    assert.deepEqual(actual.plan, expected.plan, name);
+    assert.deepEqual(actual.read, [...new Set(['collection:foundation', ...dashboards, ...redefined])].sort(), name);
+    assert.ok(actual.read.length < expected.read.length / 2, name);
+    await applyPlan(reference.api, d, hosted(map), expected.plan);
+    await applyPlan(quick.api, d, release(map), actual.plan);
+    for (const store of ['cards', 'dashboards', 'snippets', 'collections', 'dimensions']) {
+      assert.deepEqual([...quick[store]], [...reference[store]], `${name}: ${store}`);
+    }
+    assert.deepEqual(changed((await readsOf(quick, d, release(map))).plan.actions), [], name);
+  }
+});
+
+test('a release refresh reads anything Live, archived, incomplete or missing, and leaves other edits to verification', async () => {
+  const synced = [...tables, {name: 'dim_stores', schema: options.dataset, fields: ['sm_store_id', 'store_name'].map((name, id) => ({name, id}))},
+    {name: LIVE_TABLE, schema: options.dataset, fields: liveReaders.columns.map((field, id) => ({...field, id}))}];
+  const settings = {...options, live: {ready: true}};
+  const d = define(rows, synced, settings);
+  const both = async (m, map) => [await readsOf(m, d, {...hosted(map), live: settings.live}), await readsOf(m, d, {...release(map), live: settings.live})];
+  const m = fakeMetabase();
+  const map = (await applyPlan(m.api, d, {...hosted(null), live: settings.live},
+    makePlan(d, await snapshot(m.api, {...hosted(null), live: settings.live}, d.nodes), {...hosted(null), live: settings.live}))).ownership;
+  const liveKeys = Object.keys(map.objects).filter(key => key.startsWith('question:live_'));
+  assert.ok(liveKeys.length);
+  let [expected, actual] = await both(m, map);
+  assert.deepEqual(actual.plan, expected.plan);
+  assert.ok(liveKeys.every(key => actual.read.includes(key)));
+
+  const kpis = map.objects['question:kpis'].id;
+  const line = marker(m.cards.get(kpis).description);
+  for (const [name, edit, action] of [
+    ['archived', card => { card.archived = true; }, 'conflict'],
+    ['incomplete', card => { card.description = stamp('Partly written.', {...line, pending: true}); }, 'conflict'],
+    ['missing', () => m.cards.delete(kpis), 'conflict'],
+  ]) {
+    const before = structuredClone(m.cards.get(kpis));
+    edit(m.cards.get(kpis));
+    [expected, actual] = await both(m, map);
+    assert.deepEqual(actual.plan, expected.plan, name);
+    assert.equal(actual.plan.actions.find(a => a.key === 'question:kpis').action, action, name);
+    assert.ok(actual.read.includes('question:kpis'), name);
+    m.cards.set(kpis, before);
+  }
+
+  // A redefined model the customer edited is read and holds back everything built on it.
+  const model = d.nodes.find(n => n.key === 'model:rpt_executive_summary_daily');
+  const redefined = redefine(d, model.key, n => ({...n, body: ids => ({...n.body(ids), description: 'Redefined.'})}));
+  const modelCard = m.cards.get(map.objects[model.key].id);
+  const named = modelCard.name;
+  modelCard.name = 'Customer renamed';
+  const planOf = async mode => {
+    const withLive = {...mode, live: settings.live};
+    return makePlan(redefined, await snapshot(m.api, withLive, redefined.nodes), withLive);
+  };
+  const held = await planOf(release(map));
+  assert.deepEqual(held, await planOf(hosted(map)));
+  assert.equal(held.actions.find(a => a.key === model.key).action, 'conflict');
+  assert.ok(held.actions.filter(a => a.action === 'blocked').length > 10, JSON.stringify(changed(held.actions).map(a => a.key)));
+  modelCard.name = named;
+
+  // A customer's edit to a question the release leaves alone holds no release back; the full
+  // read the daily verification makes still reports it.
+  m.cards.get(kpis).name = 'Renamed';
+  [expected, actual] = await both(m, map);
+  assert.deepEqual(changed(expected.plan.actions).map(a => [a.key, a.action]),
+    [['question:kpis', 'conflict'], ...['dashboard:summary', 'dashboard:start', 'dashboard:foundation'].map(key => [key, 'blocked'])]);
+  assert.deepEqual(changed(actual.plan.actions), []);
+  assert.ok(!actual.read.includes('question:kpis'));
+  const from = m.calls.length;
+  await applyPlan(m.api, d, {...release(map), live: settings.live}, actual.plan);
+  assert.deepEqual(writes(m.calls.slice(from)), []);
+  assert.equal(m.cards.get(kpis).name, 'Renamed');
+});
+
 test('a changed, foreign or invalid ownership map is refused before any write', async () => {
   const m = fakeMetabase(); const d = define();
   const map = await install(m, d);
@@ -332,6 +437,15 @@ test('the CLI saves the map apply records, and plans unchanged from it beside a 
     await cli(m, folder, ['--ownership-map', mapFile, '--plan', planFile]);
     assert.deepEqual(changed(JSON.parse(await readFile(planFile, 'utf8')).actions), []);
     assert.deepEqual(JSON.parse(await readFile(mapFile, 'utf8')), map);
+    // Only the hosted release refresh's setting plans settled questions from their lines.
+    const cardReads = async env => {
+      const from = m.calls.length;
+      await cli(m, folder, ['--ownership-map', mapFile, '--plan', planFile], env);
+      return m.calls.slice(from).filter(c => /^\/api\/card\/\d+/.test(c.path)).length;
+    };
+    assert.ok(await cardReads({}) > 100);
+    assert.equal(await cardReads({SM_METABASE_INCREMENTAL: '1'}), 0);
+    assert.deepEqual(changed(JSON.parse(await readFile(planFile, 'utf8')).actions), []);
 
     const env = {SM_METABASE_ADMIN_URL: adminUrl};
     const review = ['--ownership-map', mapFile, '--plan', planFile];

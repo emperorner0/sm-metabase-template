@@ -329,8 +329,11 @@ export function fakeMetabase() {
       const shuffle = d => (reorder && reads++ % 2 === 0) ? {...d, dashcards: [...(d.dashcards || [])].reverse()
         .map(c => ({...c, parameter_mappings: [...(c.parameter_mappings || [])].reverse()}))} : d;
       const read = o => kind === 'card' ? annotate(structuredClone(o)) : kind === 'dashboard' ? shuffle(structuredClone(o)) : structuredClone(o);
+      // The plan compares a card as its own read serves it (legacy MBQL, with a metric's
+      // dimensions), never as a list serves it, so the list here wraps each query in another form.
+      const listed = o => kind === 'card' ? {...read(o), dataset_query: {'lib/type': 'mbql/query', stages: [read(o).dataset_query]}} : read(o);
       if (!id) return [...store.values()].filter(o => ['card', 'dashboard'].includes(kind) ? Boolean(o.archived) === (url.searchParams.get('f') === 'archived') :
-        Boolean(o.archived) === (url.searchParams.get('archived') === 'true')).map(read);
+        Boolean(o.archived) === (url.searchParams.get('archived') === 'true')).map(listed);
       if (!store.has(id)) throw Object.assign(new Error('Unknown test object.'), {status: 404});
       return read(store.get(id));
     }
