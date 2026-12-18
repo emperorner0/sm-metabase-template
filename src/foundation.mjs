@@ -34,7 +34,7 @@ export function foundationSql() {
     }
     const expanded = expand(sql, question.key).replaceAll('@valid_sales_channel', validSalesChannel);
     // Portfolio questions compare the store roster in one view. Their coverage uses that same scope.
-    return [question.key, question.coverageTables && question.several ? expanded.replace('[[AND {{store}}]]', '') : expanded];
+    return [question.key, question.several ? expanded.replaceAll('[[AND {{store}}]]', '') : expanded];
   }));
 }
 
