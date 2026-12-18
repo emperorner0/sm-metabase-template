@@ -218,8 +218,8 @@ the plan to move unchanged managed Live questions and the dashboard to Trash.
 Re-enable and sync to restore them with the same IDs while they remain in
 Trash. Edited objects and manual archives are preserved. A stale or unreadable
 table, or unverified cache settings, never trigger an archive. Live displays
-sales, sessions and advertising so far today, and sales and order pacing
-against the same part of the comparison day as Core settled it. Every formula,
+sales, sessions and advertising so far today, each against the same part of the
+comparison day, and sales and order pacing. Every formula,
 state and freshness rule comes from reporting_queries' reader contract
 (`contracts/live-hourly-v1/readers.json`). Amounts stay per store and currency;
 each family's state and reason explain missing data.

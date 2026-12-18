@@ -951,7 +951,7 @@ const start = (key, row, col, size_y) => {
 function baseDashboards() {
   return [
     {key: 'dashboard:live', label: 'Today (Live)', name: 'SourceMedium Today (Live)',
-      description: 'Live · provisional. Store-local today, with settled sales and orders through the same part of the day. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
+      description: 'Live · provisional. Store-local today, each figure against the same part of the comparison day. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
       tabs: [], cards: [layout('live_orders', 0, 0, 24, 5), layout('live_sessions', 5, 0, 12, 5),
         layout('live_ads', 5, 12, 12, 5),
         layout('live_pacing', 10, 0, 12, 9), layout('live_pacing_orders', 10, 12, 12, 9), layout('live_status', 19, 0, 24, 7)]},

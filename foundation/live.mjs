@@ -35,8 +35,8 @@ export const liveQuestions = Object.entries(families).map(([family, name]) => ({
     [metric.name, display(metric)],
     ...(metric.comparisons.length ? [[metric.name + '__comparison', {...display(metric), column_title: metric.label + ' (comparison)'}]] : []),
   ])),
-  // One row per store; each of the family's metrics a column, with its settled comparison
-  // through the same part of the day where it has one.
+  // One row per store; each of the family's metrics a column, with its comparison through
+  // the same part of the comparison day where it has one.
   sql: `WITH roster AS (${roster}), today AS (${reader('reader_today')})
     SELECT roster.store_name, today.sm_store_id, ANY_VALUE(today.date) AS date, ANY_VALUE(today.store_currency_code) AS currency_code,
       ${familyMetrics(family).flatMap(metric => [
@@ -70,7 +70,7 @@ for (const [suffix, metric, measure] of [['', 'order_gross_revenue_after_discoun
   });
 }
 liveQuestions.push({...common, key: 'live_status', name: 'Live availability and freshness',
-  description: common.description + ' Stores without Live are listed. A build older than the readers\' freshness window is stale, and a missing settled day means no comparison.',
+  description: common.description + ' Stores without Live are listed. A build older than the readers\' freshness window is stale, and unknown hours on the comparison day mean no comparison.',
   sql: `WITH roster AS (${roster}), today AS (${reader('reader_today')}),
     present AS (SELECT DISTINCT sm_store_id FROM ${live}),
     families AS (SELECT * FROM UNNEST([${Object.keys(families).map(family =>
