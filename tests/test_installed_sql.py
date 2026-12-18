@@ -1498,6 +1498,19 @@ class InstalledSql(unittest.TestCase):
                       date="selected_calendar.date BETWEEN DATE '2020-10-05' AND DATE '2020-10-12'")
         self.assertEqual({d["channel"]: d["replied_within_target_share"] for d in desks}, {"Email": 0.25, "Chat": None})
 
+        # Of the four due rows in each fixture, one finished exactly on target and one just after.
+        self.db.execute("""
+          UPDATE tenant_sm_transformed_v2.rpt_shopify_order_fulfillment
+            SET first_fulfilled_at = IF(first_fulfilled_at < '2020-10-08 12:00:00Z', '2020-10-08 12:00:00Z', '2020-10-08 12:00:30Z')
+            WHERE order_created_at = '2020-10-06 12:00:00Z';
+          UPDATE tenant_sm_transformed_v2.obt_customer_support_ticket_messages
+            SET message_sent_at = IF(sm_ticket_key = '23 h', '2020-10-10 12:00:00', '2020-10-10 12:00:00.5')
+            WHERE sm_ticket_key IN ('23 h', '25 h')
+        """)
+        filters = dict(clock="2020-10-14T12:00:00Z", date="selected_calendar.date BETWEEN DATE '2020-10-05' AND DATE '2020-10-18'")
+        self.assertEqual(query(self.db, "shipping_speed", **filters)[0]["shipped_within_target_share"], 0.25)
+        self.assertEqual(query(self.db, "first_reply", **filters)[0]["replied_within_target_share"], 0.25)
+
     def test_shopify_updates_through_the_earliest_store_latest_sync(self):
         # DuckDB formats in its session zone; BigQuery formats in the UTC zone the SQL names.
         self.db.execute("SET TimeZone = 'UTC'")

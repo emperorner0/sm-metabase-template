@@ -35,6 +35,6 @@ SELECT source_system,
 -- @include ticket_channel
   AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
  ROUND(APPROX_QUANTILES(reply_hours,100)[SAFE_OFFSET(50)],1) AS first_reply_hours,
- SAFE_DIVIDE(COUNTIF(ticket_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 24 HOUR) AND first_reply IS NOT NULL AND reply_hours <= 24),
+ SAFE_DIVIDE(COUNTIF(ticket_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 24 HOUR) AND first_reply <= TIMESTAMP_ADD(ticket_created_at, INTERVAL 24 HOUR)),
   COUNTIF(ticket_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 24 HOUR) AND reply_hours IS NOT NULL)) AS replied_within_target_share
 FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel

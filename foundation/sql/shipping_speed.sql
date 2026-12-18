@@ -12,7 +12,7 @@
 SELECT DATE_TRUNC(date, WEEK(MONDAY)) AS created_week,COUNT(*) AS eligible_orders,
  COUNTIF(first_fulfilled_at >= order_created_at) AS observed_ships,
  ROUND(APPROX_QUANTILES(ship_hours,100)[SAFE_OFFSET(50)],1) AS fulfill_hours,
- SAFE_DIVIDE(COUNTIF(order_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 48 HOUR) AND first_fulfilled_at >= order_created_at AND ship_hours <= 48),
+ SAFE_DIVIDE(COUNTIF(order_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 48 HOUR) AND first_fulfilled_at >= order_created_at AND first_fulfilled_at <= TIMESTAMP_ADD(order_created_at, INTERVAL 48 HOUR)),
   COUNTIF(order_created_at <= TIMESTAMP_SUB(cutoff, INTERVAL 48 HOUR) AND ship_hours IS NOT NULL)) AS shipped_within_target_share,
  COUNTIF(first_delivered_at >= first_in_transit_at) AS observed_deliveries,
  ROUND(APPROX_QUANTILES(transit_hours,100)[SAFE_OFFSET(50)],1) AS transit_hours

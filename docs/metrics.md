@@ -68,7 +68,11 @@ Single-message closures include tickets closed without any agent response. First
 
 ## Inventory, fulfillment and attribution
 
-Inventory cover uses 28 completed days of store-level variant sales. Renewal demand includes the next scheduled quantity on active subscriptions within 30 days. Fulfillment backlog counts are current snapshots. Historical timing covers orders with observed shipment events and includes the observation counts. Attribution includes valid orders with missing signals and compares journey-model credit where the store has that dataset.
+Inventory cover uses 28 completed days of store-level variant sales. Renewal demand includes the next scheduled quantity on active subscriptions within 30 days. Fulfillment backlog counts are current snapshots.
+
+Shipping speed groups orders by the week they were created. For orders still waiting to ship or still in transit, the median includes elapsed time through the latest activity recorded for that store. The median can rise as those orders progress. The share shipped within 48 hours includes only orders at least 48 hours old at that cutoff.
+
+Attribution includes valid orders with missing signals and compares journey-model credit where the store has that dataset.
 
 ## History that starts when observed
 
