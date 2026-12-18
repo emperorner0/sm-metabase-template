@@ -217,6 +217,18 @@ class InstalledSql(unittest.TestCase):
         self.db.execute("DELETE FROM tenant_sm_transformed_v2.rpt_executive_summary_daily WHERE date=DATE '2020-10-10'")
         self.assertIsNone(query(self.db,"contributions")[0]["net_revenue_difference"])
 
+    def test_contributions_drop_comparison_only_channels_when_not_comparable(self):
+        # Store two has sales only in the comparison period on a channel absent from the selection;
+        # because store coverage is non-comparable, that channel must not appear as a $0 row.
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily
+            (sm_store_id,date,sm_channel,order_net_revenue,order_count,ad_spend)
+            VALUES ('two','2020-10-10','amazon',60,2,0)""")
+        rows = query(self.db, "contributions")
+        self.assertEqual([r["channel"] for r in rows], ["Online DTC"])
+        self.assertEqual(rows[0]["period_net_revenue"], 120)
+        self.assertIsNone(rows[0]["compare_net_revenue"])
+        self.assertIsNone(rows[0]["net_revenue_difference"])
+
     def test_kpi_baselines_keep_their_own_ratios_and_do_not_invent_empty_selections(self):
         row, = query(self.db, "kpis")
         for prefix in ("", "compare_", "compare2_"):
@@ -2139,7 +2151,8 @@ def unbounded_reads(key):
         # latest day, or whether it has a record) reads those one or two columns of every row: a few
         # percent of the table. BigQuery bills each read of a table by its own columns and bounds, so it
         # leaves the question's other reads bounded.
-        return not select.args.get("joins") and {column.name for column in select.find_all(exp.Column)} <= {"sm_store_id", *columns}
+        return (not select.args.get("joins") and not select.find(exp.Star)
+                and {column.name for column in select.find_all(exp.Column)} <= {"sm_store_id", *columns})
 
     unbounded = set()
     for table in tree.find_all(exp.Table):

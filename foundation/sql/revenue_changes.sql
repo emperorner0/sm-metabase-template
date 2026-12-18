@@ -21,6 +21,9 @@ daily AS (
   FROM published_days days
   LEFT JOIN (
     SELECT * FROM `DATASET.rpt_executive_summary_daily` WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
+      AND WITH(source_date AS date,
+-- @include period_cover
+      )
   ) selected_calendar ON selected_calendar.date = days.date
   GROUP BY days.position, day_index, days.date
 )

@@ -68,6 +68,8 @@ Subscription counts use the provider’s published grain. Recharge bundle compon
 
 Single-message closures include tickets closed without any agent response. First response counts agent messages marked public. Richpanel marks all messages public and Gorgias can default missing visibility to public. Response cohorts use creation day. Closure throughput uses close day.
 
+For customer tickets still waiting for a first reply, the median includes elapsed time through the latest ticket activity recorded for that store, so while any ticket waits the median is a lower bound that can still rise. Tickets closed without a response are left out. The share replied within 24 hours includes only tickets created at least 24 hours before that cutoff, and tickets still waiting count as late.
+
 ## Inventory, fulfillment and attribution
 
 Inventory cover uses 28 completed days of store-level variant sales. Renewal demand includes the next scheduled quantity on active subscriptions within 30 days. Fulfillment backlog counts are current snapshots.
