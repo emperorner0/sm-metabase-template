@@ -37,6 +37,64 @@ export async function readObject(api, kind, id) {
   return {...card, _kind: 'card'};
 }
 
+// A recorded object's full read, or null when it no longer exists.
+const readRecorded = (api, {kind, id}) => readObject(api, kind, id).catch(error => {
+  if (error.status !== 404) throw error;
+  return null;
+});
+const missing = ({kind, id}) => `The recorded ${kind} ${id} no longer exists; restore it or record its replacement.`;
+
+const isLive = key => key === 'dashboard:live' || key.startsWith('question:live_');
+
+// A hosted refresh for a template release (options.incremental) reads in full only what the
+// plan may write or must compare. A recorded question or snippet whose listed ownership line is
+// this install's, settled and unarchived, and names the definition it would be given now, is
+// planned unchanged from that line: the line records the content the last apply left. Every
+// other object is read: dashboards (the plan compares their placements and revision history),
+// Live content, anything archived, incomplete, missing or redefined, and the questions on each
+// dashboard the plan may write, whose filters it maps to them. A customer's edit to a question
+// the release leaves alone then holds no release back; the daily verification reads everything
+// and still reports it.
+function listedEntries(recorded, scope, all) {
+  const lists = {card: new Map(all.cards.map(o => [o.id, o])), snippet: new Map(all.snippets.map(o => [o.id, o]))};
+  const entries = new Map();
+  for (const [key, {kind, id}] of recorded) {
+    const entry = lists[kind]?.get(id);
+    const line = marker(entry?.description);
+    if (entry && !entry.archived && !isLive(key) && line?.key === key && line.scope === scope && !line.pending) {
+      entries.set(key, {...entry, _kind: kind, _listed: true});
+    }
+  }
+  return entries;
+}
+
+// Reads in full each listed object whose definition changed and the listed questions on each
+// dashboard the plan does not leave unchanged. A read that finds an object gone changes the IDs
+// other definitions are built from, so this repeats until every listed object left names the
+// definition built from the final IDs, as the plan will build it.
+async function readUnsettled(api, map, state, nodes) {
+  for (;;) {
+    const ids = new Map([...state.owned].map(([key, value]) => [key, value.id]));
+    const unsettled = new Set();
+    for (const node of nodes) {
+      const existing = state.owned.get(node.key);
+      const source = definitionSource(node, node.body(ids));
+      if (existing?._listed && marker(existing.description).source !== source) unsettled.add(node.key);
+      if (node.kind === 'dashboard' && (!existing || marker(existing.description)?.pending ||
+          actionFor(existing, source, contentOf, recordedDashboardContents).action !== 'unchanged')) {
+        for (const key of node.dependencies) if (state.owned.get(key)?._listed) unsettled.add(key);
+      }
+    }
+    if (!unsettled.size) return;
+    const keys = [...unsettled];
+    const objects = await readEach(keys, key => readRecorded(api, map.objects[key]));
+    for (const [i, key] of keys.entries()) {
+      if (objects[i]) state.owned.set(key, objects[i]);
+      else { state.owned.delete(key); state.unmarked.set(key, missing(map.objects[key])); }
+    }
+  }
+}
+
 // An unmarked object with a managed name in the managed collection has lost its ownership
 // line: report it rather than create a second managed copy beside it.
 function reportUnmarked(definitions, state, home, cards, dashboards) {
@@ -214,17 +272,15 @@ async function recordedSnapshot(api, options, definitions, scope, all) {
   const owned = new Map();
   const unmarked = new Map();
   const recorded = Object.entries(map.objects);
-  // null: the recorded object no longer exists.
-  const objects = await readEach(recorded, ([, {kind, id}]) => readObject(api, kind, id).catch(error => {
-    if (error.status !== 404) throw error;
-    return null;
-  }));
-  for (const [i, [key, {kind, id}]] of recorded.entries()) {
+  const listed = options.incremental ? listedEntries(recorded, scope, all) : new Map();
+  const objects = await readEach(recorded, ([key, entry]) => listed.get(key) ?? readRecorded(api, entry));
+  for (const [i, [key, entry]] of recorded.entries()) {
     const object = objects[i];
     if (!object) {
-      unmarked.set(key, `The recorded ${kind} ${id} no longer exists; restore it or record its replacement.`);
+      unmarked.set(key, missing(entry));
       continue;
     }
+    const {kind, id} = entry;
     const line = marker(object.description);
     if (line && (line.key !== key || line.scope !== scope)) unmarked.set(key, `The recorded ${kind} ${id} carries another ownership line; preserved.`);
     owned.set(key, object);
@@ -260,6 +316,7 @@ async function recordedSnapshot(api, options, definitions, scope, all) {
     const home = owned.get('collection:foundation');
     if (home) reportUnmarked(definitions, {scope, owned, unmarked}, home, all.cards, all.dashboards);
   }
+  if (listed.size) await readUnsettled(api, map, {owned, unmarked}, [collectionDefinition(options), ...definitions]);
   await markRevisions(api, owned);
   const ownership = Object.keys(recovered).length ? {...map, revision: map.revision + 1, objects: {...map.objects, ...recovered}} : map;
   return {scope, owned, duplicate: new Set(), unmarked, collectionId: owned.get('collection:foundation')?.id, ownership, recovered: Object.keys(recovered)};
@@ -346,13 +403,16 @@ export function makePlan(definition, state, options) {
   const nodes = [collectionDefinition(options), ...definition.nodes];
   const ids = new Map([...state.owned].map(([key, value]) => [key, value.id]));
   const actions = [];
-  const isLive = key => key === 'dashboard:live' || key.startsWith('question:live_');
   const liveCards = new Set([...state.owned].filter(([key]) => key.startsWith('question:live_')).map(([, card]) => card.id));
   for (const node of nodes) {
     const target = node.body(ids);
     const source = definitionSource(node, target);
     const existing = state.owned.get(node.key);
-    let result = actionFor(existing, source, contentOf,
+    const saved = marker(existing?.description);
+    // A listed object (readUnsettled) is settled on this definition: its line records its content,
+    // which is what the definition writes, so it has no change to report even when blocked.
+    const listed = existing?._listed && saved.source === source;
+    let result = listed ? {action: 'unchanged'} : actionFor(existing, source, contentOf,
       object => object._kind === 'dashboard' ? recordedDashboardContents(object) : []);
     if (result.action === 'conflict' && node.kind === 'dashboard' && !existing.archived && marker(existing.description) &&
         !marker(existing.description).pending && matchesDefinition(existing, target, state)) {
@@ -372,7 +432,6 @@ export function makePlan(definition, state, options) {
       result = digest(withoutFieldTypes(current)) === digest(withoutFieldTypes(desired)) ? {action: 'resume'} :
         {action: 'conflict', reason: 'Incomplete content has changed; preserved.'};
     }
-    const saved = marker(existing?.description);
     // Trash presents its own collection id, and archiving Live cards dissociates their dashcards on real Metabase.
     // Only undo our own archive, in the original home, when content or revision history confirms no user edit.
     if (isLive(node.key) && existing?.archived && Number.isSafeInteger(state.collectionId) && saved?.liveHome === state.collectionId &&
@@ -393,13 +452,13 @@ export function makePlan(definition, state, options) {
     const blocked = ['collection:foundation', ...node.dependencies].some(key => key !== node.key && actions.some(a => a.key === key && ['conflict', 'blocked'].includes(a.action)));
     if (blocked) result = {action: 'blocked', reason: 'A dependency has customer edits or is unavailable.'};
     // Compared with the built definition, so a review lists only real changes.
-    const previous = existing ? withoutFieldTypes(contentOf(existing)) : null;
+    const previous = existing && !listed ? withoutFieldTypes(contentOf(existing)) : null;
     const proposed = node.dimensions ? {...target, dimensions: dimensionSummary(node.dimensions.map((name, i) => ({name, default: i === 0})))} : target;
     const before = node.dimensions && previous ? {...previous, dimensions: dimensionSummary(previous.dimensions)} : previous;
-    const changes = (result.action === 'unchanged' ? [] : Object.keys(proposed)).filter(k => digest(proposed[k]) !== digest(before?.[k] ?? null))
+    const changes = (result.action === 'unchanged' || listed ? [] : Object.keys(proposed)).filter(k => digest(proposed[k]) !== digest(before?.[k] ?? null))
       .map(field => ({field, before: before?.[field] ?? null, after: proposed[field]}));
     actions.push({key: node.key, kind: node.kind, source, id: existing?.id ?? null, changes,
-      before: existing ? digest(contentOf(existing)) : null, ...result});
+      before: listed ? saved.content : existing ? digest(contentOf(existing)) : null, ...result});
   }
   if (options.live?.disabled === true) {
     // Archive the dashboard before its cards. Never adopt a manual archive or an edited object.
