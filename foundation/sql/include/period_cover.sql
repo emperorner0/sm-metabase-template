@@ -6,7 +6,9 @@
 -- The fixed shifts cover every comparison but the previous period of a rolling selection: 7 days
 -- (one day's previous), 364 days (the same weekday last year), and a month, a quarter and a year
 -- (calendar periods, complete or to date, and last year; DATE_ADD keeps a longer month's last days
--- on the shorter month's last day, so they stay inside the selection).
+-- on the shorter month's last day, so they stay inside the selection). When a selection
+-- starts on Feb 29, last year starts on Feb 28. Adding a year misses that first day,
+-- so also shift by 366 days.
 -- The previous period of a rolling selection of N days is the N days before it. With
 -- 2^k <= N < 2^(k+1), the shifts 2^k and 2^(k+1) together reach 2^(k+1) days back without a
 -- gap. A shift of 2^j is needed only when N >= 2^(j-1), and its gate, the day h = 2^(j-2) either
@@ -19,6 +21,7 @@
 WITH(selected_calendar AS STRUCT(source_date AS date), {{date}})
 OR WITH(selected_calendar AS STRUCT(DATE_ADD(source_date, INTERVAL 7 DAY) AS date), {{date}})
 OR WITH(selected_calendar AS STRUCT(DATE_ADD(source_date, INTERVAL 364 DAY) AS date), {{date}})
+OR WITH(selected_calendar AS STRUCT(DATE_ADD(source_date, INTERVAL 366 DAY) AS date), {{date}})
 OR WITH(selected_calendar AS STRUCT(DATE_ADD(source_date, INTERVAL 1 MONTH) AS date), {{date}})
 OR WITH(selected_calendar AS STRUCT(DATE_ADD(source_date, INTERVAL 1 QUARTER) AS date), {{date}})
 OR WITH(selected_calendar AS STRUCT(DATE_ADD(source_date, INTERVAL 1 YEAR) AS date), {{date}})

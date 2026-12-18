@@ -189,6 +189,22 @@ class InstalledSql(unittest.TestCase):
         stores=query(self.db, "stores")
         self.assertEqual([(row["store_id"],row["net_revenue"]) for row in stores],[("two",None),("stale",30),("one",120)])
 
+    def test_stores_check_the_first_day_for_each_store_before_filtering_channels(self):
+        self.db.execute("""
+          CREATE OR REPLACE TABLE tenant_sm_transformed_v2.dim_stores AS
+          SELECT sm_store_id, 'UTC' AS store_timezone, sm_store_id AS store_name, 'A' AS brand_name,
+            NULL AS store_logo_url, 'USD' AS store_currency_code FROM (VALUES ('one'),('two')) stores(sm_store_id);
+          INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily (sm_store_id,date,sm_channel,order_net_revenue)
+            VALUES ('two','2020-10-11','online_dtc',40), ('two','2020-10-12','online_dtc',40), ('two','2020-10-13','online_dtc',40)
+        """)
+        def changes():
+            return {r["store_id"]: r["net_revenue_change"] for r in query(self.db, "stores", channel="sm_channel='online_dtc'")}
+        # Store two starts a day into the Oct 10-11 baseline. Never show its missing first day as 100% growth.
+        self.assertEqual(changes(), {"one": 0.5, "two": None})
+        self.db.execute("""INSERT INTO tenant_sm_transformed_v2.rpt_executive_summary_daily
+          (sm_store_id,date,sm_channel,order_net_revenue) VALUES ('two','2020-10-10','amazon',40)""")
+        self.assertEqual(changes(), {"one": 0.5, "two": 1.0})
+
     def test_contribution_requires_a_baseline_but_allows_a_new_channel(self):
         [off] = query(self.db, "contributions", compare="'off'")
         self.assertIsNone(off["compare_net_revenue"])
@@ -1980,6 +1996,10 @@ class PeriodCover(unittest.TestCase):
         rows = run(self.db, parse_one(inline_with_expressions(sql), read="bigquery"),
                    clock=clock and f"{clock}T12:00:00Z")
         return [(row["position"], str(row["day"])[:10]) for row in rows]
+
+    def test_last_year_for_a_range_starting_on_leap_day(self):
+        selected = (date(2024, 2, 29), date(2024, 3, 1))
+        self.assertEqual(self.dropped(selected, selected, "'previous'", "'last_year'"), [])
 
     def test_the_cover_keeps_every_period_day(self):
         day = timedelta(days=1)

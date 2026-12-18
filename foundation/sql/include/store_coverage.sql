@@ -2,12 +2,7 @@
 -- contribute when every store has rows on both sides of the comparison and data
 -- from the comparison's first day: before a store's first day of data, its days
 -- count as zeros and would read as growth. The App Starter hides changes the same way.
-store_starts AS (
-  SELECT sm_store_id, MIN(date) AS first_date
-  FROM `DATASET.rpt_executive_summary_daily`
-  WHERE TRUE [[AND {{store}}]]
-  GROUP BY sm_store_id
-),
+-- @include store_starts
 store_periods AS (
   SELECT DISTINCT sm_store_id, periods.position
   FROM period_ranges periods JOIN `DATASET.rpt_executive_summary_daily`

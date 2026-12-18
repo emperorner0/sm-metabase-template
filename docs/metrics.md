@@ -41,8 +41,10 @@ Revenue drivers and channel contributions require the same stores in both
 periods, each with data from the comparison's first day: before a store's
 first day of data its days would count as zeros and read as growth. If store
 coverage differs, Overview keeps the observed totals and leaves those changes
-blank for the affected comparison. A new channel at a
-store with data in both periods can still contribute. Comparison tables show
+blank for the affected comparison. **All stores** checks the start of each
+store's history separately and leaves its change blank if the comparison
+starts earlier. A new channel at a store with data in both periods can still
+contribute. Comparison tables show
 percentage changes only when the prior value is positive. Signed amounts and
 differences remain visible, including refunds and ad credits.
 
