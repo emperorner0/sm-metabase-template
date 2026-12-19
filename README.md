@@ -216,7 +216,9 @@ Core dashboards remain available without Live. After a confirmed disable (a
 fresh delivery that empties the table for the selected stores), review and apply
 the plan to move unchanged managed Live questions and the dashboard to Trash.
 Re-enable and sync to restore them with the same IDs while they remain in
-Trash. Edited objects and manual archives are preserved. A stale or unreadable
+Trash. Edited objects and manual archives are preserved. Questions used on
+edited, blocked or customer-owned dashboards stay in place. If the installer cannot
+verify dashboard references, it keeps all Live questions. A stale or unreadable
 table, or unverified cache settings, never trigger an archive. Live displays
 sales, sessions and advertising so far today, each against the same part of the
 comparison day, and sales and order pacing. Every formula,

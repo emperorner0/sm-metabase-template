@@ -5,7 +5,7 @@ import {definitions, foundationSql} from '../src/foundation.mjs';
 import {installedQuery} from '../src/content.mjs';
 import {readLiveCapability} from '../src/http.mjs';
 import {reportingMoney} from '../src/formats.mjs';
-import {options, fakeMetabase} from './fixtures.mjs';
+import {options, fakeMetabase, foundationTables} from './fixtures.mjs';
 import {snapshot, makePlan} from '../src/snapshot.mjs';
 import {applyPlan} from '../src/apply.mjs';
 const tables = [{name: 'dim_stores', schema: options.dataset, fields: ['sm_store_id', 'store_name'].map((name, id) => ({name, id}))},
@@ -248,8 +248,12 @@ test('silently rewritten dashboard:live still archives while user edits before o
   const dashId2 = ids2['dashboard:live'];
   const current = structuredClone(m2.dashboards.get(dashId2));
   await m2.api('PUT', `/api/dashboard/${dashId2}`, {dashcards: current.dashcards.map((c, i) => i === 0 ? {...c, size_y: c.size_y + 1} : c)});
+  const edited = structuredClone(m2.dashboards.get(dashId2).dashcards);
   await sync2(off);
   assert.ok(!m2.dashboards.get(dashId2).archived, 'user-edited dashboard:live must not be archived');
+  assert.deepEqual(m2.dashboards.get(dashId2).dashcards, edited);
+  await sync2(enabled);
+  assert.deepEqual(m2.dashboards.get(dashId2).dashcards, edited);
 });
 
 test('unrelated cache overrides do not withhold Live and only positive evidence disables it', async () => {
@@ -264,4 +268,82 @@ test('unrelated cache overrides do not withhold Live and only positive evidence 
   assert.equal((await readLiveCapability(api, tables, {...options, database: 999})).disabled, undefined);
   const ownership = {objects: {'question:live_orders': {id: 999}}};
   assert.equal((await readLiveCapability(api, tables, {...options, ownership})).disabled, undefined);
+});
+
+test('disabling Live preserves questions placed on customer dashboards and refuses an incomplete inventory', async () => {
+  const m = fakeMetabase();
+  const enabled = {...options, live: {ready: true}, ownership: null};
+  const built = definitions(catalog, tables, foundationSql(), enabled);
+  const initial = await snapshot(m.api, enabled, built.nodes);
+  const {ids, ownership} = await applyPlan(m.api, built, enabled, makePlan(built, initial, enabled));
+  const off = {...options, live: {disabled: true}, ownership, incremental: true};
+  const definition = definitions(catalog, tables, foundationSql(), off);
+  const plan = async api => makePlan(definition, await snapshot(api, off, definition.nodes), off);
+  const reviewed = await plan(m.api);
+  const dashboard = m.dashboards.get(ids['dashboard:live']);
+  const originalIds = dashboard.dashcards.map(c => c.card_id);
+  const [first, second, third] = dashboard.dashcards;
+  const copy = await m.api('POST', '/api/dashboard', {...dashboard, name: 'My custom dashboard',
+    dashcards: [{...first, series: [{id: second.card_id}]}]});
+  await assert.rejects(applyPlan(m.api, definition, off, reviewed), /stale/);
+  const unknown = await plan((method, path) => path === '/api/dashboard/' + copy.id
+    ? Promise.reject(new Error('Unavailable')) : m.api(method, path));
+  assert.ok(!unknown.actions.some(a => a.kind === 'card' && a.action === 'archive'));
+  const incomplete = await plan((method, path) => path === '/api/dashboard/' + copy.id
+    ? {dashcards: [{card_id: first.card_id, series: [{}]}]} : m.api(method, path));
+  assert.ok(!incomplete.actions.some(a => a.kind === 'card' && a.action === 'archive'));
+  await applyPlan(m.api, definition, off, await plan(m.api));
+  assert.deepEqual(m.dashboards.get(copy.id).dashcards, copy.dashcards);
+  assert.ok(!m.cards.get(first.card_id).archived);
+  assert.ok(!m.cards.get(second.card_id).archived);
+  assert.ok(m.cards.get(third.card_id).archived);
+
+  // On a later pass the managed dashboard in Trash still has those two cards.
+  // Only the customer's remaining placement should keep a question active.
+  await m.api('PUT', '/api/dashboard/' + copy.id, {dashcards: [first]});
+  await applyPlan(m.api, definition, off, await plan(m.api));
+  assert.ok(!m.cards.get(first.card_id).archived);
+  assert.ok(m.cards.get(second.card_id).archived);
+  const again = {...enabled, ownership, incremental: true};
+  await applyPlan(m.api, built, again, makePlan(built, await snapshot(m.api, again, built.nodes), again));
+  assert.deepEqual(m.dashboards.get(copy.id).dashcards, [first]);
+  assert.deepEqual(m.dashboards.get(dashboard.id).dashcards.map(c => c.card_id), originalIds);
+});
+
+test('disabling Live leaves a blocked foundation layout intact', async () => {
+  const m = fakeMetabase();
+  const sync = async live => {
+    const opts = {...options, live};
+    const withCore = [...tables, foundationTables.find(t => t.name === 'obt_orders')];
+    const definition = definitions(catalog, withCore, foundationSql(), opts);
+    return applyPlan(m.api, definition, opts, makePlan(definition, await snapshot(m.api, opts, definition.nodes), opts));
+  };
+  const {ids} = await sync({ready: true});
+  const foundation = m.dashboards.get(ids['dashboard:foundation']);
+  const before = structuredClone(foundation.dashcards);
+  await m.api('PUT', '/api/card/' + ids['question:orders'], {name: 'Customer orders'});
+  const disabled = await sync({disabled: true});
+  assert.ok(disabled.conflicts.some(a => a.key === 'dashboard:foundation' && a.action === 'blocked'));
+  assert.deepEqual(m.dashboards.get(foundation.id).dashcards, before);
+  assert.ok(!m.cards.get(ids['question:live_orders']).archived);
+});
+
+test('a comparison series is a dashboard edit even when the layout is unchanged', async () => {
+  const m = fakeMetabase();
+  const sync = async live => {
+    const opts = {...options, live};
+    const definition = definitions(catalog, tables, foundationSql(), opts);
+    return applyPlan(m.api, definition, opts, makePlan(definition, await snapshot(m.api, opts, definition.nodes), opts));
+  };
+  const {ids} = await sync({ready: true});
+  const dashboard = m.dashboards.get(ids['dashboard:live']);
+  const edited = structuredClone(dashboard.dashcards);
+  edited[0].series = [{id: edited[1].card_id}];
+  await m.api('PUT', '/api/dashboard/' + dashboard.id, {dashcards: edited});
+  const other = await m.api('POST', '/api/dashboard', {name: 'Unrelated dashboard', dashcards: []});
+  await sync({disabled: true});
+  assert.ok(!m.dashboards.get(dashboard.id).archived);
+  assert.ok(!m.calls.some(c => c.path === '/api/dashboard/' + other.id), 'all Live questions already have retained placements');
+  await sync({ready: true});
+  assert.deepEqual(m.dashboards.get(dashboard.id).dashcards, edited);
 });

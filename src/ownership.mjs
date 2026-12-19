@@ -96,6 +96,8 @@ export function dashboardContent(dashboard, {stored = false} = {}) {
     size_x: c.size_x, size_y: c.size_y, dashboard_tab_id: c.dashboard_tab_id,
     parameter_mappings: stored ? c.parameter_mappings : [...(c.parameter_mappings ?? [])].sort(byFilter),
     visualization_settings: c.visualization_settings ?? {},
+    // A customer can add a comparison series without moving the original question.
+    ...(c.series?.length ? {series: c.series.map(s => s.id)} : {}),
     // A card with no inline filters reads as before they existed, so recorded contents still match.
     ...(c.inline_parameters?.length ? {inline_parameters: [...c.inline_parameters].sort()} : {})}));
   const tabs = (dashboard.tabs ?? []).map(t => ({name: t.name, position: t.position}));
