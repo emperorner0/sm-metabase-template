@@ -1,20 +1,18 @@
 WITH
--- @include summary_selected
--- @include periods
--- @include store_coverage
+-- @include summary_comparison
 channel_groups AS (
   SELECT
     periods.position,
     -- @include channel_name
     AS channel,
     SUM(IF(@valid_sales_channel, order_net_revenue, 0)) AS net_revenue
-  FROM period_ranges periods
+  FROM summary_comparison periods
   JOIN `DATASET.rpt_executive_summary_daily`
     ON `DATASET.rpt_executive_summary_daily`.date BETWEEN periods.range_start AND periods.range_end
     AND WITH(source_date AS `DATASET.rpt_executive_summary_daily`.date,
 -- @include period_cover
     )
-  WHERE periods.position IN (1, 2) [[AND {{channel}}]] [[AND {{store}}]]
+  WHERE TRUE [[AND {{channel}}]] [[AND {{store}}]]
   GROUP BY periods.position, channel
 )
 SELECT
@@ -27,6 +25,6 @@ FULL JOIN (SELECT * FROM channel_groups WHERE position = 2) comparison
   ON comparison.channel = selection.channel
 LEFT JOIN store_coverage ON store_coverage.position = 2
 -- Channels outside the valid sales channels count no revenue, so they drop out here.
-WHERE IFNULL(selection.net_revenue, 0) != 0 OR IFNULL(comparison.net_revenue, 0) != 0
+WHERE IFNULL(selection.net_revenue, 0) != 0 OR (comparable AND IFNULL(comparison.net_revenue, 0) != 0)
 ORDER BY IF(comparable, ABS(IFNULL(selection.net_revenue, 0) - IFNULL(comparison.net_revenue, 0)), IFNULL(selection.net_revenue, 0)) DESC, channel
 LIMIT 200
