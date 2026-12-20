@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {LIVE_TABLE, liveReaders, liveQuestions} from '../foundation/live.mjs';
+import {LIVE_TABLE, LIVE_LABELS, liveReaders, liveQuestions, listedMetrics} from '../foundation/live.mjs';
 import {definitions, foundationSql} from '../src/foundation.mjs';
 import {installedQuery} from '../src/content.mjs';
 import {readLiveCapability} from '../src/http.mjs';
@@ -26,26 +26,38 @@ test('Live cards bind the contract readers over the selected stores, with no for
     assert.ok(!/rpt_live_(status|orders_hourly|sessions_hourly|ad_performance_daily)/.test(sql[question.key]), question.key);
   }
   assert.deepEqual(liveQuestions.map(q => q.key),
-    ['live_orders', 'live_sessions', 'live_ads', 'live_pacing', 'live_pacing_orders', 'live_status']);
-  // Each family card shows exactly the contract's metrics of that family, and a
-  // comparison only where the contract offers one.
+    ['live_headline', 'live_pacing', 'live_pacing_orders', 'live_orders', 'live_sessions', 'live_ads', 'live_status']);
+  // Each family lists every contract metric of that family once, under its short name, in
+  // its contract format. Only a metric reading exactly an earlier one's inputs is left out.
   for (const family of ['orders', 'sessions', 'ads']) {
-    const metrics = liveReaders.metrics.filter(m => m.family === family);
-    for (const metric of metrics) {
-      assert.match(sql['live_' + family], new RegExp(`AS ${metric.name}\\b`));
-      assert.equal(new RegExp(`AS ${metric.name}__comparison`).test(sql['live_' + family]), metric.comparisons.length > 0, metric.name);
+    const listed = listedMetrics(family).map(m => m.name);
+    for (const metric of liveReaders.metrics.filter(m => m.family === family)) {
+      if (!listed.includes(metric.name)) {
+        assert.ok(liveReaders.metrics.some(other => listed.includes(other.name) &&
+          JSON.stringify(other.inputs) === JSON.stringify(metric.inputs)), metric.name);
+        continue;
+      }
+      assert.ok(LIVE_LABELS[metric.name], metric.name + ' needs a short name');
+      assert.ok(sql['live_' + family].includes(`'${metric.name}' AS metric_name, '${LIVE_LABELS[metric.name]}' AS label, '${metric.value_format}' AS value_format`), metric.name);
     }
   }
-  assert.match(sql.live_orders, /IF\(\{\{live_compare\}\} = 'yesterday', today\.prior_day_value, today\.prior_week_value\)/);
+  assert.deepEqual(listedMetrics('ads').map(m => m.name).slice(0, 2), ['total_ad_spend_summary', 'marketing_efficiency_ratio_gross_after_discounts_summary']);
+  assert.ok(!listedMetrics('ads').some(m => m.name === 'total_ad_spend'));
+  assert.match(sql.live_orders, /IF\(\{\{live_compare\}\} = 'yesterday', prior_day_value, prior_week_value\) AS comparison/);
+  // A percent change needs a positive comparison; several stores name the store on each row.
+  assert.match(sql.live_orders, /IF\(compared\.comparison > 0, SAFE_DIVIDE/);
+  assert.match(sql.live_orders, /IF\(scope\.several, CONCAT\(roster\.store_name/);
+  assert.match(sql.live_headline, /prior_day_value, today\.prior_week_value\), NULL\)\) AS comparison_gross_after_discounts/);
   assert.match(sql.live_ads, /marketing_efficiency_ratio_gross_after_discounts_summary/);
   assert.match(sql.live_pacing, /curve\.metric_name = 'order_gross_revenue_after_discounts_summary'/);
+  assert.match(sql.live_pacing, /IF\(scope\.several, NULL, IF\(\{\{live_compare\}\} = 'yesterday', curve\.prior_day_cumulative_value, curve\.prior_week_cumulative_value\)\)/);
   assert.match(sql.live_pacing_orders, /curve\.metric_name = 'order_count_summary'/);
-  assert.match(sql.live_pacing, /FORMAT_TIMESTAMP\('%H:%M %z'/);
+  assert.match(sql.live_pacing, /FORMAT_DATETIME\('%H:%M', curve\.hour_start_local_datetime\) AS hour/);
   assert.match(sql.live_status, /'not_enabled'/);
   assert.match(sql.live_status, /'not_yet_captured'/);
   // The freshness rule is the readers' own.
   assert.match(sql.live_orders, new RegExp(`interval ${liveReaders.policy.stale_after_seconds} second`));
-  assert.ok(!installedQuery(liveQuestions[0], sql.live_orders, {...options}).includes('DATASET.'));
+  assert.ok(!installedQuery(liveQuestions.find(q => q.key === 'live_orders'), sql.live_orders, {...options}).includes('DATASET.'));
 });
 test('absence, disable and unknown capability remove Live placements without removing Core definitions', () => {
   for (const live of [undefined, {ready: false, reason: 'Disabled'}]) {
@@ -100,25 +112,53 @@ test('enterprise caching checks all overriding levels and a permissions failure 
   assert.equal(seen.at(-1), '/api/cache?model=question');
 });
 
-test('every Live measure takes its contract format and label, and keeps each row currency', () => {
+test('Live numbers keep their contract format and each row currency, and the comparison day is dashed', () => {
   const built = definitions(catalog, tables, foundationSql(), {...options,
     money: reportingMoney('EUR'), live: {ready: true}});
   const card = key => built.nodes.find(node => node.key === 'question:' + key).body();
   const setting = (key, column) => card(key).visualization_settings.column_settings[JSON.stringify(['name', column])];
-  for (const metric of liveReaders.metrics) {
-    const display = setting('live_' + metric.family, metric.name);
-    assert.equal(display.column_title, metric.label);
-    if (metric.value_format === 'percent') assert.equal(display.number_style, 'percent', metric.name);
-    if (['currency', 'ratio'].includes(metric.value_format)) assert.equal(display.decimals, 2, metric.name);
+  assert.equal(setting('live_headline', 'gross_after_discounts').decimals, 2);
+  assert.equal(setting('live_headline', 'comparison_gross_after_discounts').decimals, 2);
+  assert.equal(setting('live_pacing', 'cumulative_sales').decimals, 0);
+  assert.equal(setting('live_pacing_orders', 'cumulative_order_count').column_title, 'Orders so far');
+  assert.equal(setting('live_orders', 'change').number_style, 'percent');
+  for (const key of ['live_headline', 'live_headline_orders']) {
+    const {display, visualization_settings: settings} = card(key);
+    assert.equal(display, 'smartscalar');
+    const [comparison] = settings['scalar.comparisons'];
+    assert.equal(comparison.column, 'comparison_' + settings['scalar.field']);
+    // The card's query returns no row rather than a blank number.
+    assert.match(card(key).dataset_query.native.query, new RegExp(`number_card\\.\`${settings['scalar.field']}\` IS NOT NULL`));
   }
-  assert.equal(setting('live_pacing', 'cumulative_sales').decimals, 2);
-  assert.equal(setting('live_pacing', 'comparison_cumulative_sales').decimals, 2);
-  assert.equal(setting('live_pacing_orders', 'cumulative_order_count').column_title, 'Cumulative orders');
+  for (const key of ['live_pacing', 'live_pacing_orders']) {
+    const settings = card(key).visualization_settings;
+    assert.deepEqual(settings['graph.dimensions'], ['hour', 'series']);
+    assert.equal(settings.series_settings.Yesterday['line.style'], 'dashed');
+    assert.equal(settings.series_settings['Same weekday last week']['line.style'], 'dashed');
+    // The comparison line's name is the one the Live comparison filter selects.
+    assert.match(card(key).dataset_query.native.query, /IF\(\{\{live_compare\}\} = 'yesterday', 'Yesterday', 'Same weekday last week'\)/);
+  }
+  const list = card('live_orders').visualization_settings['table.columns'];
+  assert.deepEqual(list.filter(c => c.enabled).map(c => c.name), ['metric', 'today_value', 'change', 'comparison_value']);
   for (const question of liveQuestions) {
     for (const settings of Object.values(card(question.key).visualization_settings.column_settings ?? {})) {
       assert.equal(settings.currency, undefined, question.key + ' must retain the row currency');
     }
   }
+});
+
+test('number cards install only where the Store filter takes one store', () => {
+  const keys = opts => definitions(catalog, tables, foundationSql(), {...opts, live: {ready: true}}).nodes.map(n => n.key);
+  const dashboard = opts => definitions(catalog, tables, foundationSql(), {...opts, live: {ready: true}}).nodes
+    .find(n => n.key === 'dashboard:live').layout.cards.map(c => c.key);
+  for (const opts of [options, {...options, store: null, singleStore: true}]) {
+    assert.ok(keys(opts).includes('question:live_headline'));
+    assert.ok(dashboard(opts).includes('question:live_headline_orders'));
+  }
+  const several = {...options, store: null, singleStore: false};
+  assert.ok(!keys(several).some(key => key.startsWith('question:live_headline')));
+  assert.deepEqual(dashboard(several), ['live_pacing', 'live_pacing_orders', 'live_orders', 'live_ads', 'live_sessions', 'live_status']
+    .map(key => 'question:' + key));
 });
 
 test('archive only on explicit disable and restore the same managed IDs', async () => {

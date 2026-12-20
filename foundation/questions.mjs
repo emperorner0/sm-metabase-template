@@ -276,6 +276,8 @@ const queueAgeChart = (label, ageLabel) => ({
  *   whose tables are not synced is reported unavailable instead of failing in Metabase.
  * - `variants` are extra cards on the same SQL with another visualization.
  * - `several` content compares stores; a warehouse with one store does not install it.
+ * - `oneStore` content shows one store's figures; it installs only where the Store filter takes one
+ *   store (`--store`, or a warehouse with one store).
  * - `columns` sets column display (an image or link) by output name.
  * - `dateAlias` applies the Date filter to that column of the SQL (a calendar day the SQL derives)
  *   instead of the table's `date` column. `dateField` names a DATE column on another table that types
@@ -952,9 +954,13 @@ function baseDashboards() {
   return [
     {key: 'dashboard:live', label: 'Today (Live)', name: 'SourceMedium Today (Live)',
       description: 'Live · provisional. Store-local today, each figure against the same part of the comparison day. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
-      tabs: [], cards: [layout('live_orders', 0, 0, 24, 5), layout('live_sessions', 5, 0, 12, 5),
-        layout('live_ads', 5, 12, 12, 5),
-        layout('live_pacing', 10, 0, 12, 9), layout('live_pacing_orders', 10, 12, 12, 9), layout('live_status', 19, 0, 24, 7)]},
+      // Each lead figure beside its pacing, as the App Starter and the iPhone app lead, then every
+      // metric by section, then availability. A warehouse with several stores in scope has no
+      // number cards, so its charts and lists keep their places.
+      tabs: [], cards: [layout('live_headline', 0, 0, 7, 7), layout('live_pacing', 0, 7, 17, 7),
+        layout('live_headline_orders', 7, 0, 7, 7), layout('live_pacing_orders', 7, 7, 17, 7),
+        layout('live_orders', 14, 0, 12, 9), layout('live_ads', 14, 12, 12, 9),
+        layout('live_sessions', 23, 0, 12, 5), layout('live_status', 23, 12, 12, 5)]},
     {key: 'dashboard:summary', name: 'SourceMedium executive summary',
       description: 'Summary-system KPIs, every sales channel by default, against Compare with and Second comparison. Use one reporting currency and consistent calendars. Shared SQL snippets and visual-builder metrics use the same catalog definitions.',
       tabs: ['Overview', 'Business review'], cards: [

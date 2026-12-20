@@ -45,7 +45,7 @@ delivers its tables, so a missing source never hides the others.
 
 | Tab | Questions | Source |
 | --- | --- | --- |
-| Today (Live) | Today's sales, sessions, advertising and sales and order pacing per store, provisional until Core settles. Installed only under the conditions in [Today (Live)](#today-live) | `rpt_live_executive_summary_hourly` |
+| Today (Live) | Gross sales after discounts and orders so far today beside their pacing, then sales, advertising and sessions metrics against the comparison day, provisional until Core settles. Installed only under the conditions in [Today (Live)](#today-live) | `rpt_live_executive_summary_hourly` |
 | Overview | Net revenue, signed channel contributions, the effects of order volume and revenue per order, daily or cumulative trends, and the underlying comparisons | `rpt_executive_summary_daily` |
 | Business review | Revenue and deductions and new vs repeat purchases against the comparison, a business summary by day, week or month, and each store's currency, time zone and latest data date | `rpt_executive_summary_daily`, `dim_stores` |
 | Performance tables | Revenue and orders, marketing efficiency, and new and repeat purchases by day, week or month, plus ad platform delivery and results by period (CPM, CPC, conversion rate) | `rpt_executive_summary_daily`, `rpt_ad_performance_daily` |
@@ -219,12 +219,16 @@ Re-enable and sync to restore them with the same IDs while they remain in
 Trash. Edited objects and manual archives are preserved. Questions used on
 edited, blocked or customer-owned dashboards stay in place. If the installer cannot
 verify dashboard references, it keeps all Live questions. A stale or unreadable
-table, or unverified cache settings, never trigger an archive. Live displays
-sales, sessions and advertising so far today, each against the same part of the
-comparison day, and sales and order pacing. Every formula,
-state and freshness rule comes from reporting_queries' reader contract
-(`contracts/live-hourly-v1/readers.json`). Amounts stay per store and currency;
-each family's state and reason explain missing data.
+table, or unverified cache settings, never trigger an archive. Live leads with
+gross sales after discounts and orders so far today, each beside its pacing
+through the store's hours with the comparison day dashed, as the App Starter and
+the iPhone app do. Below, Sales, Advertising and Sessions list each metric's
+value today, its change and the comparison day through the same hours. The
+number cards need one store in view (`--store`, or a warehouse with one store);
+with several, the charts draw one line per store and each list row names its
+store. Every formula, state and freshness rule comes from reporting_queries'
+reader contract (`contracts/live-hourly-v1/readers.json`). Amounts stay per
+store and currency; the availability card gives each section's state and reason.
 
 The installer reads `/api/session/properties`, `/api/cache` and the Live
 table; it does not change global cache settings. The installing Metabase
