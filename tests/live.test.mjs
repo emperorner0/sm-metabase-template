@@ -5,7 +5,7 @@ import {definitions, foundationSql} from '../src/foundation.mjs';
 import {installedQuery} from '../src/content.mjs';
 import {readLiveCapability} from '../src/http.mjs';
 import {reportingMoney} from '../src/formats.mjs';
-import {options, fakeMetabase, foundationTables} from './fixtures.mjs';
+import {options, fakeMetabase, fixtureFoundation, foundationTables, liveTable} from './fixtures.mjs';
 import {snapshot, makePlan} from '../src/snapshot.mjs';
 import {applyPlan} from '../src/apply.mjs';
 const tables = [{name: 'dim_stores', schema: options.dataset, fields: ['sm_store_id', 'store_name'].map((name, id) => ({name, id}))},
@@ -18,6 +18,7 @@ test('Live cards bind the contract readers over the selected stores, with no for
     const node = built.nodes.find(n => n.key === 'question:' + question.key);
     assert.ok(node, question.key);
     const card = node.body();
+    assert.match(sql[question.key], /COUNT\(\*\) OVER \(PARTITION BY store_name\) > 1, CONCAT\(store_name, ' · ', sm_store_id\), store_name\) AS store_name/);
     assert.ok(!card.dataset_query.native.query.includes('${'), question.key);
     assert.match(card.dataset_query.native.query, /dim_stores`\.sm_store_id = \{\{store\}\}/);
     assert.equal(card.dataset_query.native['template-tags'].store.required, true);
@@ -192,11 +193,13 @@ test('archive only on explicit disable and restore the same managed IDs', async 
   assert.equal((await api('GET', '/api/dashboard/' + dashboard.id)).dashcards.length, 0);
   await sync(off);
   assert.ok(dashboards.get(dashboard.id).archived);
+  assert.ok(dashboards.get(ids['dashboard:foundation']).archived, 'Live was the only tab');
   assert.ok(cards.get(card.id).archived);
   // Trash may present a different collection_id on archived objects.
   dashboards.get(dashboard.id).collection_id = null;
   const restored = await sync(enabled);
   assert.deepEqual(restored.ids, ids);
+  assert.ok(!dashboards.get(ids['dashboard:foundation']).archived);
   assert.ok(!dashboards.get(dashboard.id).archived);
   assert.ok(!cards.get(card.id).archived);
   assert.equal(dashboards.get(dashboard.id).dashcards.length, initialDashcardCount);
@@ -408,4 +411,89 @@ test('a comparison series is a dashboard edit even when the layout is unchanged'
   assert.ok(!m.calls.some(c => c.path === '/api/dashboard/' + other.id), 'all Live questions already have retained placements');
   await sync({ready: true});
   assert.deepEqual(m.dashboards.get(dashboard.id).dashcards, edited);
+});
+
+test('disabling Live keeps questions used on custom dashboards or with unreadable references', async () => {
+  const m = fakeMetabase();
+  const api = async (method, path, body) => {
+    if (path === '/api/card/' + denied + '/dashboards') throw Object.assign(new Error('Forbidden'), {status: 403});
+    return m.api(method, path, body);
+  };
+  let denied;
+  const sync = async live => {
+    const opts = {...options, live};
+    const definition = definitions(catalog, tables, foundationSql(), opts);
+    const plan = makePlan(definition, await snapshot(api, opts, definition.nodes), opts);
+    return applyPlan(api, definition, opts, plan);
+  };
+  const {ids} = await sync({ready: true});
+  denied = ids['question:live_ads'];
+  const used = ids['question:live_orders'];
+  const custom = await api('POST', '/api/dashboard', {name: 'My sales', dashcards: [{id: -1, card_id: used}]});
+  const unrelated = await api('POST', '/api/dashboard', {name: 'Not Live', dashcards: []});
+  const result = await sync({ready: false, disabled: true});
+  assert.ok(!m.calls.some(c => c.path === '/api/dashboard/' + unrelated.id));
+  assert.ok(result.retained.includes('question:live_orders'));
+  assert.ok(result.retained.includes('question:live_ads'));
+  assert.equal(m.dashboards.get(custom.id).dashcards[0].card_id, used);
+  assert.ok(m.cards.get(ids['question:live_status']).archived);
+});
+
+test('a mixed foundation removes only its Live tab and keeps questions when the layout conflicts', async () => {
+  const m = fakeMetabase();
+  const sync = async live => {
+    const opts = {...options, live};
+    const definition = fixtureFoundation(opts, [...foundationTables, liveTable]);
+    const plan = makePlan(definition, await snapshot(m.api, opts, definition.nodes), opts);
+    return applyPlan(m.api, definition, opts, plan);
+  };
+  const enabled = {ready: true}, off = {ready: false, disabled: true};
+  const {ids} = await sync(enabled);
+  const id = ids['dashboard:foundation'];
+  const question = ids['question:live_orders'];
+  await sync(off);
+  assert.ok(!m.dashboards.get(id).archived);
+  assert.ok(m.dashboards.get(id).dashcards.length);
+  assert.ok(m.cards.get(question).archived);
+  await sync(enabled);
+  // Adding a series is a layout edit even when the primary cards have not moved.
+  const pacing = ids['question:live_pacing'];
+  const series = [{id: ids['question:live_pacing_orders']}];
+  await m.api('PUT', '/api/dashboard/' + id, {
+    dashcards: m.dashboards.get(id).dashcards.map(c => c.card_id === pacing ? {...c, series} : c),
+  });
+  const edited = structuredClone(m.dashboards.get(id).dashcards);
+  assert.ok(edited.some(c => c.card_id === question));
+  await sync(off);
+  assert.deepEqual(m.dashboards.get(id).dashcards, edited);
+  assert.ok(!m.cards.get(question).archived);
+});
+
+test('an interrupted Live archive resumes without removing a new dashboard placement', async () => {
+  const {api, failWhen, cards, dashboards} = fakeMetabase();
+  const sync = async (live, notify) => {
+    const opts = {...options, live};
+    const definition = definitions(catalog, tables, foundationSql(), opts);
+    const plan = makePlan(definition, await snapshot(api, opts, definition.nodes), opts);
+    return applyPlan(api, definition, opts, plan, {notify});
+  };
+  const enabled = {ready: true}, off = {ready: false, disabled: true};
+  const {ids} = await sync(enabled);
+  const used = ids['question:live_orders'];
+  failWhen((method, path, body) => method === 'PUT' && path.startsWith('/api/card/') && body.archived);
+  await assert.rejects(sync(off), /Simulated transport failure/);
+  failWhen(null);
+  assert.ok(dashboards.get(ids['dashboard:live']).archived);
+  assert.ok(!cards.get(used).archived);
+  // A question can acquire another placement without its own content changing.
+  const custom = await api('POST', '/api/dashboard', {name: 'My sales', dashcards: []});
+  await assert.rejects(sync(off, message => {
+    if (message === 'archive: question:live_ads') dashboards.get(custom.id).dashcards.push({card_id: used});
+  }), /references changed/);
+  assert.ok(!cards.get(used).archived);
+  const result = await sync(off);
+  assert.ok(result.retained.includes('question:live_orders'));
+  assert.deepEqual(dashboards.get(custom.id).dashcards, [{card_id: used}]);
+  assert.ok(cards.get(ids['question:live_status']).archived);
+  assert.deepEqual((await sync(enabled)).ids, ids);
 });

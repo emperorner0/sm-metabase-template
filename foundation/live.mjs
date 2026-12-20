@@ -6,7 +6,10 @@ import {modelColumnFormat} from '../src/formats.mjs';
 export const liveReaders = JSON.parse(readFileSync(new URL('../contracts/live-hourly-v1/readers.json', import.meta.url), 'utf8'));
 export const LIVE_TABLE = liveReaders.relation;
 const columns = liveReaders.columns.map(column => column.name);
-const roster = 'SELECT sm_store_id, store_name FROM `DATASET.dim_stores` WHERE TRUE [[AND {{store}}]]';
+// Metabase groups lines by the visible series. Two stores can share a name.
+const roster = `SELECT sm_store_id,
+  IF(COUNT(*) OVER (PARTITION BY store_name) > 1, CONCAT(store_name, ' · ', sm_store_id), store_name) AS store_name
+  FROM \`DATASET.dim_stores\` WHERE TRUE [[AND {{store}}]]`;
 const live = `(SELECT * FROM \`DATASET.${LIVE_TABLE}\` WHERE sm_store_id IN (SELECT sm_store_id FROM roster))`;
 function reader(name) {
   const values = {'literal.as_of': 'CURRENT_TIMESTAMP()',

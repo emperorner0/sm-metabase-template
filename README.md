@@ -216,15 +216,22 @@ Core dashboards remain available without Live. After a confirmed disable (a
 fresh delivery that empties the table for the selected stores), review and apply
 the plan to move unchanged managed Live questions and the dashboard to Trash.
 Re-enable and sync to restore them with the same IDs while they remain in
-Trash. Edited objects and manual archives are preserved. Questions used on
-edited, blocked or customer-owned dashboards stay in place. If the installer cannot
-verify dashboard references, it keeps all Live questions. A stale or unreadable
-table, or unverified cache settings, never trigger an archive. Live leads with
-gross sales after discounts and orders so far today, each beside its pacing
-through the store's hours with the comparison day dashed, as the App Starter and
-the iPhone app do. Below, Sales, Advertising and Sessions list each metric's
-value today, its change and the comparison day through the same hours. The
-number cards need one store in view (`--store`, or a warehouse with one store);
+Trash. A stale or unreadable table or unverified cache settings never trigger
+an archive.
+
+The installer keeps questions used by dashboards that stay in place, including
+custom layouts. It also keeps a question if it lacks permission to check which
+dashboards use it. If a new reference appears during apply, the installer
+stops before archiving that question. Review a fresh plan to resume.
+If Live was the only tab on the unedited foundation
+dashboard, that dashboard moves to Trash with Live. Otherwise the installer
+removes the Live tab from the unedited dashboard and keeps the other tabs.
+
+Live leads with gross sales after discounts and orders so far today, each
+beside its pacing through the store's hours with the comparison day dashed,
+as the App Starter and the iPhone app do. Below, Sales, Advertising and
+Sessions list each metric's value today, its change and the comparison day
+through the same hours. The number cards need one store in view (`--store`, or a warehouse with one store);
 with several, the charts draw one line per store and each list row names its
 store. Every formula, state and freshness rule comes from reporting_queries'
 reader contract (`contracts/live-hourly-v1/readers.json`). Amounts stay per
@@ -245,14 +252,15 @@ installed card, governs current availability.
   with the same options. IDs stay stable.
 - **Upgrade** to a newer template: `git pull` (or merge into your copy), then
   plan and apply. The plan lists every question that changes.
-- **Your edits are safe.** Everything the installer owns lives in its
+- **Review conflicts.** Everything the installer owns lives in its
   **SourceMedium foundation** collection, marked with an `SM_METABASE_V1`
   ownership line. A question you edit there is reported as a conflict, never
   overwritten; the installer never deletes content or adopts yours by name.
   Metabase can rewrite a dashboard's stored content on its own, so each apply
   records the Metabase revision the dashboard is left on: one still on that
   revision has had no edit and is updated, while an edit leaves a later revision
-  and is preserved. The record names a revision, not an account, so rotating the
+  and prevents a direct overwrite. For Live question archives, see
+  [Today (Live)](#today-live). The record names a revision, so rotating the
   API key or installing as another user changes nothing. A dashboard installed
   before this template recorded revisions is preserved for review instead, and
   the next apply that updates it records one.

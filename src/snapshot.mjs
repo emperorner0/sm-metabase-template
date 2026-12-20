@@ -172,6 +172,18 @@ async function markRevisions(api, owned) {
 // plan, every question and dashboard card run): v0.64.1 and v0.65.3, on 2026-11-08.
 export const SUPPORTED_ENGINES = /^v[01]\.6[45]\./;
 
+// Metabase lists direct and series placements, including dashboards in Trash.
+// A missing write permission on any of them protects the question too.
+export async function dashboardReferences(api, id) {
+  try {
+    const dashboards = await api('GET', `/api/card/${id}/dashboards`);
+    return dashboards.map(d => d.id);
+  } catch (error) {
+    if (error.status !== 403) throw error;
+    return null;
+  }
+}
+
 export async function snapshot(api, options, definitions = []) {
   const version = await api('GET', '/api/session/properties');
   if (!SUPPORTED_ENGINES.test(version.version?.tag || '')) throw new Error('This installer supports Metabase 0.64 and 0.65 (or 1.64 and 1.65). No content was changed.');
@@ -411,7 +423,7 @@ function managedLiveContent(state, key, object) {
   const saved = marker(object.description);
   if (!saved || saved.key !== key || saved.scope !== state.scope || saved.pending ||
       state.unmarked.has(key) || state.duplicate.has(key)) return false;
-  if (object.archived && (!isLive(key) || !Number.isSafeInteger(saved.liveHome) || saved.liveHome !== state.collectionId)) return false;
+  if (object.archived && ((!isLive(key) && key !== 'dashboard:foundation') || !Number.isSafeInteger(saved.liveHome) || saved.liveHome !== state.collectionId)) return false;
   const effective = object.archived ? {...object, collection_id: saved.liveHome} : object;
   if (effective.collection_id !== state.collectionId) return false;
   if (digest(contentOf(effective)) === saved.content) return true;
@@ -425,7 +437,7 @@ function managedLiveContent(state, key, object) {
 async function unreferencedLiveCards(api, state) {
   if (!state.dashboardIds) return null;
   const candidates = new Set();
-  const unread = new Set(state.dashboardIds);
+  const known = new Set();
   const protect = id => {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Missing dashboard question id.');
     candidates.delete(id);
@@ -444,15 +456,37 @@ async function unreferencedLiveCards(api, state) {
   try {
     for (const [key, object] of state.owned) {
       if (object._kind !== 'dashboard') continue;
-      unread.delete(object.id);
+      known.add(object.id);
       if ((key === 'dashboard:live' || key === 'dashboard:foundation') && managedLiveContent(state, key, object)) continue;
       inspect(object);
     }
-    if (candidates.size) await readEach([...unread], async id => {
-      if (candidates.size) inspect(await api('GET', '/api/dashboard/' + id));
+    // Only read external dashboards which actually reference a candidate.
+    // Keep the full layout check for incomplete IDs or malformed series.
+    const referenced = new Set();
+    await readEach([...candidates], async id => {
+      const refs = await dashboardReferences(api, id);
+      if (!refs) candidates.delete(id);
+      for (const ref of refs ?? []) {
+        if (known.has(ref)) continue;
+        if (!state.dashboardIds.has(ref)) throw new Error('Dashboard inventory changed.');
+        candidates.delete(id);
+        referenced.add(ref);
+      }
     });
+    await readEach([...referenced], async id => inspect(await api('GET', '/api/dashboard/' + id)));
   } catch { return null; }
   return candidates;
+}
+
+// A previous attempt may have stopped after archiving a dashboard but before
+// its questions. Its remaining placements can be hidden unless it is returning.
+export function archivedDashboardIds(state, actions) {
+  const ids = new Set();
+  for (const key of ['dashboard:foundation', 'dashboard:live']) {
+    const object = state.owned.get(key);
+    if (object?.archived && !actions.some(a => a.key === key) && managedLiveContent(state, key, object)) ids.add(object.id);
+  }
+  return ids;
 }
 
 export function makePlan(definition, state, options) {
@@ -488,7 +522,7 @@ export function makePlan(definition, state, options) {
       result = digest(withoutFieldTypes(current)) === digest(withoutFieldTypes(desired)) ? {action: 'resume'} :
         {action: 'conflict', reason: 'Incomplete content has changed; preserved.'};
     }
-    if (isLive(node.key) && existing?.archived && managedLiveContent(state, node.key, existing)) {
+    if ((isLive(node.key) || node.key === 'dashboard:foundation') && existing?.archived && managedLiveContent(state, node.key, existing)) {
       result = {action: 'restore'};
     }
     if (node.key === 'dashboard:foundation' && !options.live?.ready && !options.live?.disabled &&
@@ -514,7 +548,12 @@ export function makePlan(definition, state, options) {
   if (options.live?.disabled === true && !blockedFoundation) {
     // Archive the dashboard before its cards. Never adopt a manual archive or an edited object.
     for (const [key, object] of [...state.owned].sort((a, b) => a[0].localeCompare(b[0]))) {
-      if (!isLive(key) || object.archived) continue;
+      // With no Core tabs there is no replacement layout. Archive the
+      // unedited Live-only foundation too, preserving its ID for restore.
+      const liveOnly = key === 'dashboard:foundation' && !actions.some(a => a.key === key) &&
+        object.dashcards?.some(c => liveCards.has(c.card_id)) &&
+        object.dashcards.every(c => c.card_id === null || liveCards.has(c.card_id));
+      if ((!isLive(key) && !liveOnly) || object.archived) continue;
       const removable = object._kind === 'card' ? state.unreferencedLiveCards?.has(object.id) : managedLiveContent(state, key, object);
       if (!removable) continue;
       const saved = marker(object.description);
