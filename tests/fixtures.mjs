@@ -1,5 +1,6 @@
 import {compileCatalog} from '../src/catalog.mjs';
 import {definitions, foundationSql} from '../src/foundation.mjs';
+import {LIVE_TABLE, liveReaders} from '../foundation/live.mjs';
 
 export const options = {url: 'http://localhost:3031', database: 1, dataset: 'tenant_sm_transformed_v2',
   metadataDataset: 'tenant_sm_metadata', experimentalDataset: 'tenant_sm_experimental', collection: 3, store: 'store-a', asOf: '2026-09-01'};
@@ -388,10 +389,14 @@ export function fakeMetabase() {
     rewriteSilently: (id, change) => dashboards.set(id, change(structuredClone(dashboards.get(id))))};
 }
 
+// The delivered Live table, which Core's sample catalog does not include.
+export const liveTable = {id: 900, name: LIVE_TABLE, schema: options.dataset, active: true,
+  fields: liveReaders.columns.map((field, i) => ({...field, id: 901 + i}))};
+
 // The offline SQL tests and the visual capture must install the same complete sample catalog.
-export function fixtureFoundation(overrides = {}) {
-  const dictionary = documented(foundationTables, columnFormats);
+export function fixtureFoundation(overrides = {}, tables = foundationTables) {
+  const dictionary = documented(tables, columnFormats);
   const settings = {...options, store: null, reportingCurrency: 'USD', ...overrides};
-  const catalog = compileCatalog(withFormats([...filteredRows, ...paidRows]), foundationTables, settings.dataset, dictionary);
-  return definitions(catalog, foundationTables, foundationSql(), settings);
+  const catalog = compileCatalog(withFormats([...filteredRows, ...paidRows]), tables, settings.dataset, dictionary);
+  return definitions(catalog, tables, foundationSql(), settings);
 }

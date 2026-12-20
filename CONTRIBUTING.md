@@ -124,7 +124,7 @@ Run `just ui-capture --out /path/to/new-packet`. Use `--routes overview,products
 `--viewport desktop|mobile` or `--theme light|dark` for a narrower capture.
 
 Capture boots a fresh Metabase 0.65.3 container on loopback and installs the combined dashboard
-from the foundation definitions. Its questions return deterministic visual fixtures from the
+from the foundation definitions, and Today (Live) for one store as its own `live` route. Its questions return deterministic visual fixtures from the
 temporary PostgreSQL fixture. Filters display their installed defaults. This checks dashboard
 presentation. SQL reconciliation and filter behavior require the normal installer verification.
 
