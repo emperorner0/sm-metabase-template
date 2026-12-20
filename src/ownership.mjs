@@ -107,7 +107,7 @@ export function dashboardContent(dashboard, {stored = false} = {}) {
     dashcards: stored ? dashcards : dashcards.sort(byPlacement)};
 }
 
-// Writable dashboard metadata that survives card archival (which strips dashcards) and Trash (which changes collection_id).
+// Writable dashboard metadata that survives card archival (which hides dashcards) and Trash (which changes collection_id).
 export function dashboardMeta(dashboard) {
   const {dashcards: _dashcards, collection_id: _collection, ...meta} = dashboardContent(dashboard);
   return meta;

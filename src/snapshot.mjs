@@ -404,7 +404,7 @@ function settingAdvice(settings, options) {
 }
 
 // Only untouched objects in their original collection may lose Live placements.
-// Trash presents a different collection_id, and archiving the questions strips
+// Trash presents a different collection_id, and archiving the questions hides
 // their placements without a dashboard revision. Recognize our own archive the
 // same way on a subsequent disable as when restoring it.
 function managedLiveContent(state, key, object) {

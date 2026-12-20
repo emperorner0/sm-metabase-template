@@ -34,6 +34,19 @@ async function layoutDashboard(api, existing, node, ids, cards, collectionId, de
     parameters: layout.parameters, tabs, dashcards});
 }
 
+// Restoring a question can make its placement visible again on either managed dashboard.
+// Require both the exact recorded layout and the reviewed view without those questions.
+function matchesReview(live, decision, actions) {
+  if (digest(contentOf(live)) === decision.before) return true;
+  if (live._kind !== 'dashboard') return false;
+  const saved = marker(live.description);
+  const effective = live.archived ? {...live, collection_id: saved.liveHome} : live;
+  if (digest(contentOf(effective)) !== saved.content) return false;
+  const restored = new Set(actions.filter(a => a.kind === 'card' && a.action === 'restore').map(a => a.id));
+  const dashcards = live.dashcards.filter(c => !restored.has(c.card_id));
+  return digest(contentOf({...live, dashcards})) === decision.before;
+}
+
 export async function applyPlan(api, definition, options, reviewed, {notify = () => {}} = {}) {
   const state = await snapshot(api, options, definition.nodes);
   const fresh = makePlan(definition, state, options);
@@ -47,10 +60,13 @@ export async function applyPlan(api, definition, options, reviewed, {notify = ()
     const decision = fresh.actions.find(a => a.key === node.key);
     if (['conflict', 'blocked'].includes(decision.action)) { notify(`${decision.action}: ${node.key}`); continue; }
     if (decision.action === 'unchanged') continue;
-    const existing = state.owned.get(node.key);
+    let existing = state.owned.get(node.key);
     if (existing) {
       const live = await readObject(api, node.kind, existing.id);
-      if (Boolean(live.archived) !== (decision.action === 'restore') || live.description !== existing.description || digest(contentOf(live)) !== decision.before) throw new Error(`Content changed during apply: ${node.key}. Stopped before overwriting it.`);
+      if (Boolean(live.archived) !== (decision.action === 'restore') || live.description !== existing.description ||
+          !matchesReview(live, decision, fresh.actions))
+        throw new Error(`Content changed during apply: ${node.key}. Stopped before overwriting it.`);
+      existing = live;
     }
     if (decision.action === 'restore') {
       await api('PUT', `/api/${node.kind}/${existing.id}`, {archived: false, collection_id: state.collectionId});
@@ -107,6 +123,8 @@ export async function applyPlan(api, definition, options, reviewed, {notify = ()
     if (kind === 'dashboard') {
       const revision = await newestRevision(api, id);
       if (revision !== null) saved.revision = revision;
+      // Record the layout actually archived, including any verified Metabase rewrites.
+      saved.content = decision.before;
       saved.liveMeta = digest(dashboardMeta(object));
     }
     // Persist the archive marker before archiving so Metabase versions that ignore description alongside archived:true keep liveHome.
