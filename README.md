@@ -231,8 +231,7 @@ Live leads with gross sales after discounts and orders so far today, each
 beside its pacing through the store's hours with the comparison day dashed,
 as the App Starter and the iPhone app do. Below, Sales, Advertising and
 Sessions list each metric's value today, its change and the comparison day
-through the same hours. The
-number cards need one store in view (`--store`, or a warehouse with one store);
+through the same hours. The number cards need one store in view (`--store`, or a warehouse with one store);
 with several, the charts draw one line per store and each list row names its
 store. Every formula, state and freshness rule comes from reporting_queries'
 reader contract (`contracts/live-hourly-v1/readers.json`). Amounts stay per

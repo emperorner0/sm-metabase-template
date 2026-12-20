@@ -333,7 +333,14 @@ export function fakeMetabase() {
     if (method === 'GET') {
       const shuffle = d => (reorder && reads++ % 2 === 0) ? {...d, dashcards: [...(d.dashcards || [])].reverse()
         .map(c => ({...c, parameter_mappings: [...(c.parameter_mappings || [])].reverse()}))} : d;
-      const read = o => kind === 'card' ? annotate(structuredClone(o)) : kind === 'dashboard' ? shuffle(structuredClone(o)) : structuredClone(o);
+      const read = o => {
+        const copy = structuredClone(o);
+        if (kind === 'card') return annotate(copy);
+        if (kind !== 'dashboard') return copy;
+        // Metabase hides placements without a dashboard revision and shows the same IDs on restore.
+        if (copy.dashcards) copy.dashcards = copy.dashcards.filter(c => !cards.get(c.card_id)?.archived);
+        return shuffle(copy);
+      };
       // The plan compares a card as its own read serves it (legacy MBQL, with a metric's
       // dimensions), never as a list serves it, so the list here wraps each query in another form.
       const listed = o => kind === 'card' ? {...read(o), dataset_query: {'lib/type': 'mbql/query', stages: [read(o).dataset_query]}} : read(o);
@@ -350,14 +357,6 @@ export function fakeMetabase() {
     if (kind !== 'collection') object.creator_id = store.get(actual)?.creator_id ?? user;
     if (kind === 'card') {
       object.archived ||= false;
-      if (object.archived && !previous?.archived) {
-        // Like real Metabase, archiving a card deletes its dashcards from dashboards without a dashboard revision.
-        for (const d of dashboards.values()) {
-          if (d.dashcards?.some(c => c.card_id === actual)) {
-            d.dashcards = d.dashcards.filter(c => c.card_id !== actual);
-          }
-        }
-      }
       if (object.type === 'metric' && !dimensions.has(actual)) {
         const modelId = Number(object.dataset_query.query['source-table'].replace('card__', ''));
         dimensions.set(actual, cards.get(modelId).result_metadata.map(c => ({id: `${actual}-${c.name}`, name: c.name, display_name: c.display_name, default: false})));

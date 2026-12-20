@@ -191,16 +191,8 @@ export async function snapshot(api, options, definitions = []) {
   // Public, so any administrator reads it. Read only: the installer never changes global settings.
   const settings = {reportTimeZone: typeof version['report-timezone-long'] === 'string' ? version['report-timezone-long'] : null};
   const state = await managedSnapshot(api, options, definitions);
-  // Archiving a question removes it from every dashboard, including copies
-  // outside the managed collection. Only inspect references on explicit disable.
-  const liveReferences = new Map();
-  if (options.live?.disabled === true) {
-    const cards = [...state.owned].filter(([key, card]) => key.startsWith('question:live_') && !card.archived);
-    await readEach(cards, async ([, card]) => {
-      liveReferences.set(card.id, await dashboardReferences(api, card.id));
-    });
-  }
-  return {...state, settings, liveReferences};
+  if (options.live?.disabled === true) state.unreferencedLiveCards = await unreferencedLiveCards(api, state);
+  return {...state, settings};
 }
 
 async function managedSnapshot(api, options, definitions) {
@@ -217,11 +209,14 @@ async function managedSnapshot(api, options, definitions) {
     api('GET', '/api/dashboard'), api('GET', '/api/dashboard?f=archived'),
     api('GET', '/api/native-query-snippet'), api('GET', '/api/native-query-snippet?archived=true'),
   ]);
+  const allDashboards = [...list(dashboards), ...list(archivedDashboards)];
+  const dashboardIds = [dashboards, archivedDashboards].some(page => page.total > list(page).length)
+    ? null : new Set(allDashboards.map(d => d.id));
   // null: a hosted install before its first apply recorded a map.
   if (options.ownership !== undefined) {
-    return recordedSnapshot(api, options, definitions, scope, {collections: [...list(collections), ...list(archivedCollections)],
+    return {dashboardIds, ...await recordedSnapshot(api, options, definitions, scope, {collections: [...list(collections), ...list(archivedCollections)],
       cards: [...new Map([...list(cards), ...list(archivedCards)].map(c => [c.id, c])).values()],
-      dashboards: [...list(dashboards), ...list(archivedDashboards)], snippets: [...list(snippets), ...list(archivedSnippets)]});
+      dashboards: allDashboards, snippets: [...list(snippets), ...list(archivedSnippets)]})};
   }
   const owned = new Map();
   const duplicate = new Set();
@@ -237,7 +232,6 @@ async function managedSnapshot(api, options, definitions) {
   const allCards = [...new Map([...list(cards), ...list(archivedCards)].map(c => [c.id, c])).values()];
   const managedCards = await readEach(allCards.filter(c => marker(c.description)?.scope === scope), c => readObject(api, 'card', c.id));
   for (const card of managedCards) remember(card, 'card');
-  const allDashboards = [...list(dashboards), ...list(archivedDashboards)];
   const managedDashboards = await readEach(allDashboards.filter(d => marker(d.description)?.scope === scope), d => api('GET', `/api/dashboard/${d.id}`));
   for (const dashboard of managedDashboards) remember(dashboard, 'dashboard');
   const names = new Map(definitions.filter(n => n.kind === 'snippet').map(n => [n.body(new Map()).name, n.key]));
@@ -262,7 +256,7 @@ async function managedSnapshot(api, options, definitions) {
     }
   }
   await markRevisions(api, owned);
-  return {scope, owned, duplicate, unmarked, collectionId: managedCollection?.id};
+  return {dashboardIds, scope, owned, duplicate, unmarked, collectionId: managedCollection?.id};
 }
 
 // Which unrecorded object an interrupted apply created, from the objects that claim a managed
@@ -421,27 +415,76 @@ function settingAdvice(settings, options) {
       'Report timezone to the recommended zone. The installer does not change global settings.'}];
 }
 
-// Trash has its own collection ID and archiving a question strips dashboard
-// placements. Only resume or restore our own archives with no subsequent edit.
-function restorableArchive(key, state) {
-  const object = state.owned.get(key);
-  if (!object?.archived || !(isLive(key) || key === 'dashboard:foundation') ||
-      state.unmarked.has(key) || state.duplicate.has(key)) return false;
+// Only untouched objects in their original collection may lose Live placements.
+// Trash presents a different collection_id, and archiving the questions hides
+// their placements without a dashboard revision. Recognize our own archive the
+// same way on a subsequent disable as when restoring it.
+function managedLiveContent(state, key, object) {
   const saved = marker(object.description);
-  if (!Number.isSafeInteger(state.collectionId) || saved?.liveHome !== state.collectionId ||
-      saved.scope !== state.scope || saved.key !== key || saved.pending) return false;
-  const restored = {...object, collection_id: saved.liveHome};
-  if (digest(contentOf(restored)) === saved.content) return true;
-  return object._kind === 'dashboard' && (recordedDashboardContents(restored).some(c => digest(c) === saved.content) ||
-    (object._revision === 'unedited' && (!saved.liveMeta || digest(dashboardMeta(object)) === saved.liveMeta)));
+  if (!saved || saved.key !== key || saved.scope !== state.scope || saved.pending ||
+      state.unmarked.has(key) || state.duplicate.has(key)) return false;
+  if (object.archived && ((!isLive(key) && key !== 'dashboard:foundation') || !Number.isSafeInteger(saved.liveHome) || saved.liveHome !== state.collectionId)) return false;
+  const effective = object.archived ? {...object, collection_id: saved.liveHome} : object;
+  if (effective.collection_id !== state.collectionId) return false;
+  if (digest(contentOf(effective)) === saved.content) return true;
+  return object._kind === 'dashboard' && (recordedDashboardContents(effective).some(c => digest(c) === saved.content) ||
+    (object._revision === 'unedited' && (!object.archived || !saved.liveMeta || digest(dashboardMeta(object)) === saved.liveMeta)));
+}
+
+// Archiving a question removes it from every dashboard, even a customer's copy.
+// Check the layouts we already have first. Fetch other layouts only while a
+// question could still be archived. Unknown coverage protects every question.
+async function unreferencedLiveCards(api, state) {
+  if (!state.dashboardIds) return null;
+  const candidates = new Set();
+  const known = new Set();
+  const protect = id => {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Missing dashboard question id.');
+    candidates.delete(id);
+  };
+  const inspect = dashboard => {
+    for (const card of dashboard.dashcards) {
+      // Text and other virtual cards have an explicit null card_id.
+      if (card.card_id !== null || card.card?.id != null) protect(card.card_id ?? card.card?.id);
+      for (const series of card.series ?? []) protect(series.id);
+    }
+  };
+  for (const [key, object] of state.owned) {
+    if (key.startsWith('question:live_') && !object.archived && managedLiveContent(state, key, object)) candidates.add(object.id);
+  }
+  if (!candidates.size) return candidates;
+  try {
+    for (const [key, object] of state.owned) {
+      if (object._kind !== 'dashboard') continue;
+      known.add(object.id);
+      if ((key === 'dashboard:live' || key === 'dashboard:foundation') && managedLiveContent(state, key, object)) continue;
+      inspect(object);
+    }
+    // Only read external dashboards which actually reference a candidate.
+    // Keep the full layout check for incomplete IDs or malformed series.
+    const referenced = new Set();
+    await readEach([...candidates], async id => {
+      const refs = await dashboardReferences(api, id);
+      if (!refs) candidates.delete(id);
+      for (const ref of refs ?? []) {
+        if (known.has(ref)) continue;
+        if (!state.dashboardIds.has(ref)) throw new Error('Dashboard inventory changed.');
+        candidates.delete(id);
+        referenced.add(ref);
+      }
+    });
+    await readEach([...referenced], async id => inspect(await api('GET', '/api/dashboard/' + id)));
+  } catch { return null; }
+  return candidates;
 }
 
 // A previous attempt may have stopped after archiving a dashboard but before
-// its questions. Its remaining placements can be removed unless it is returning.
+// its questions. Its remaining placements can be hidden unless it is returning.
 export function archivedDashboardIds(state, actions) {
   const ids = new Set();
   for (const key of ['dashboard:foundation', 'dashboard:live']) {
-    if (!actions.some(a => a.key === key) && restorableArchive(key, state)) ids.add(state.owned.get(key).id);
+    const object = state.owned.get(key);
+    if (object?.archived && !actions.some(a => a.key === key) && managedLiveContent(state, key, object)) ids.add(object.id);
   }
   return ids;
 }
@@ -479,7 +522,9 @@ export function makePlan(definition, state, options) {
       result = digest(withoutFieldTypes(current)) === digest(withoutFieldTypes(desired)) ? {action: 'resume'} :
         {action: 'conflict', reason: 'Incomplete content has changed; preserved.'};
     }
-    if (restorableArchive(node.key, state)) result = {action: 'restore'};
+    if ((isLive(node.key) || node.key === 'dashboard:foundation') && existing?.archived && managedLiveContent(state, node.key, existing)) {
+      result = {action: 'restore'};
+    }
     if (node.key === 'dashboard:foundation' && !options.live?.ready && !options.live?.disabled &&
         existing?.dashcards?.some(card => liveCards.has(card.card_id)))
       result = {action: 'blocked', reason: 'Existing Live tab preserved until availability is verified.'};
@@ -496,28 +541,23 @@ export function makePlan(definition, state, options) {
     actions.push({key: node.key, kind: node.kind, source, id: existing?.id ?? null, changes,
       before: listed ? saved.content : existing ? digest(contentOf(existing)) : null, ...result});
   }
-  if (options.live?.disabled === true) {
-    const retiring = archivedDashboardIds(state, actions);
-    const foundation = actions.find(a => a.key === 'dashboard:foundation' && a.action === 'update');
-    if (foundation) retiring.add(foundation.id); // The replacement layout omits Live.
+  // Archiving a question would silently edit a foundation dashboard the
+  // plan promised to leave alone because one of its dependencies is blocked.
+  const blockedFoundation = actions.some(a => (a.key === 'collection:foundation' && a.action === 'conflict') ||
+    (a.key === 'dashboard:foundation' && a.action === 'blocked'));
+  if (options.live?.disabled === true && !blockedFoundation) {
     // Archive the dashboard before its cards. Never adopt a manual archive or an edited object.
     for (const [key, object] of [...state.owned].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const saved = marker(object.description);
-      // If Live was the only available tab there is no replacement layout.
-      // Archive that unedited Live-only dashboard too, so it can be restored
-      // with its original ID instead of leaving an empty dashboard behind.
+      // With no Core tabs there is no replacement layout. Archive the
+      // unedited Live-only foundation too, preserving its ID for restore.
       const liveOnly = key === 'dashboard:foundation' && !actions.some(a => a.key === key) &&
         object.dashcards?.some(c => liveCards.has(c.card_id)) &&
         object.dashcards.every(c => c.card_id === null || liveCards.has(c.card_id));
-      if (!(isLive(key) || liveOnly) || object.archived || !saved || saved.key !== key || saved.scope !== state.scope ||
-          saved.pending || object.collection_id !== state.collectionId || state.unmarked.has(key) || state.duplicate.has(key)) continue;
+      if ((!isLive(key) && !liveOnly) || object.archived) continue;
+      const removable = object._kind === 'card' ? state.unreferencedLiveCards?.has(object.id) : managedLiveContent(state, key, object);
+      if (!removable) continue;
+      const saved = marker(object.description);
       const before = digest(contentOf(object));
-      const readings = object._kind === 'dashboard' ? [contentOf(object), ...recordedDashboardContents(object)] : [contentOf(object)];
-      const unedited = readings.some(c => digest(c) === saved.content) ||
-        (object._kind === 'dashboard' && object._revision === 'unedited');
-      if (!unedited) continue;
-      if (object._kind === 'dashboard') retiring.add(object.id);
-      else if (!state.liveReferences.get(object.id)?.every(id => retiring.has(id))) continue;
       actions.push({key, kind: object._kind, id: object.id, before, action: 'archive', source: saved.source,
         changes: [{field: 'archived', before: false, after: true}]});
     }
