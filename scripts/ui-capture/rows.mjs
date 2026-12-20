@@ -639,3 +639,60 @@ export const emptyTypes = {
   },
   order_attribution: evidenceFields, journey_order: evidenceFields
 };
+
+// Live, for the one store a hosted install takes: today through 14:00 against the same hours of
+// the comparison day. Each list row is what the Live list SQL returns, text formatted as it does.
+const liveStore = {store_name: stores[0], sm_store_id: 'store-1', currency_code: 'USD'};
+const liveFigures = {
+  order_gross_revenue_after_discounts_summary: ['Gross after discounts', 'currency', 18420.55, 16980.10],
+  order_count_summary: ['Orders', 'count', 142, 131],
+  new_customer_order_count_summary: ['New customer orders', 'count', 48, 52],
+  repeat_customer_order_count_summary: ['Repeat customer orders', 'count', 94, 79],
+  average_order_value_gross: ['Average order value', 'currency', 20110.40 / 142, 18620.00 / 131],
+  order_gross_revenue_summary: ['Gross checkout sales', 'currency', 20110.40, 18620.00],
+  order_discounts_summary: ['Discounts', 'currency', -1689.85, -1639.90],
+  website_sessions_summary: ['Sessions', 'count', 6240, 5910],
+  online_dtc_orders_per_website_session_summary: ['Online orders per session', 'ratio', 142 / 6240, 131 / 5910],
+  total_ad_spend_summary: ['Ad spend', 'currency', 2450.30, 2610.75],
+  marketing_efficiency_ratio_gross_after_discounts_summary: ['Provisional MER', 'ratio', 18420.55 / 2450.30, 16980.10 / 2610.75],
+  total_ad_impressions: ['Impressions', 'count', 184300, 196850],
+  total_ad_clicks: ['Clicks', 'count', 3120, 2980],
+  click_through_rate: ['Click-through rate', 'percent', 3120 / 184300, 2980 / 196850],
+  cost_per_click: ['Cost per click', 'currency', 2450.30 / 3120, 2610.75 / 2980],
+  cost_per_thousand_impressions: ['Cost per thousand impressions', 'currency', 2450.30 / 184.3, 2610.75 / 196.85],
+};
+const grouped = value => value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const liveText = (format, value) => ({currency: 'USD ' + grouped(value), count: Math.round(value).toLocaleString('en-US'),
+  percent: (value * 100).toFixed(2) + '%'}[format] ?? value.toFixed(2));
+const liveList = names => names.map(metric_name => {
+  const [metric, format, value, comparison] = liveFigures[metric_name];
+  return {metric, today_value: liveText(format, value), change: comparison > 0 ? (value - comparison) / comparison : null,
+    comparison_value: liveText(format, comparison), note: null, ...liveStore, metric_name, value, comparison};
+});
+const liveDay = '2026-10-28';
+const liveHour = h => `${liveDay}T${String(h).padStart(2, '0')}:00:00Z`;
+// Running totals through 14:00 that end on the list's figures: a quiet night, then the day's trade.
+const shape = [.01, .015, .02, .025, .03, .04, .06, .08, .1, .12, .13, .12, .1, .09, .1];
+const running = (total, offset = 0) => shape.map((_, h) => shape.slice(0, h + 1).reduce((a, b) => a + b, 0) / shape.reduce((a, b) => a + b, 0))
+  .map((share, h) => total * Math.min(1, share * (1 + offset * Math.sin(h / 2))));
+const pacing = (column, today, comparison, round) => {
+  const lines = [['Today', running(today)], ['Same weekday last week', running(comparison, .08)]];
+  return shape.flatMap((_, h) => lines.map(([series, values]) => ({hour: String(h).padStart(2, '0') + ':00', series,
+    [column]: round(values[h]), store_name: liveStore.store_name, sm_store_id: liveStore.sm_store_id,
+    currency_code: 'USD', hour_start_at: liveHour(h)})));
+};
+Object.assign(rows, {
+  live_headline: [{date: liveDay, currency_code: 'USD', gross_after_discounts: 18420.55, comparison_gross_after_discounts: 16980.10,
+    orders: 142, comparison_orders: 131}],
+  live_pacing: pacing('cumulative_sales', 18420.55, 16980.10, v => Math.round(v * 100) / 100),
+  live_pacing_orders: pacing('cumulative_order_count', 142, 131, Math.round),
+  live_orders: liveList(['order_gross_revenue_after_discounts_summary', 'order_count_summary', 'new_customer_order_count_summary',
+    'repeat_customer_order_count_summary', 'average_order_value_gross', 'order_gross_revenue_summary', 'order_discounts_summary']),
+  live_sessions: liveList(['website_sessions_summary', 'online_dtc_orders_per_website_session_summary']),
+  live_ads: liveList(['total_ad_spend_summary', 'marketing_efficiency_ratio_gross_after_discounts_summary', 'total_ad_impressions',
+    'total_ad_clicks', 'click_through_rate', 'cost_per_click', 'cost_per_thousand_impressions']),
+  live_status: [['orders', 'Sales'], ['sessions', 'Sessions'], ['ads', 'Advertising']].map(([family, section]) => ({
+    store_name: liveStore.store_name, section, state: 'ready', reason: null, captured_through: liveHour(14).replace(':00:00Z', ':40:00Z'),
+    table_built_at: liveHour(14).replace(':00:00Z', ':52:00Z'), sm_store_id: liveStore.sm_store_id, family,
+    queried_at: liveHour(14).replace(':00:00Z', ':55:00Z')})),
+});

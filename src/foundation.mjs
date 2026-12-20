@@ -133,8 +133,9 @@ export function definitions(catalog, tables, sql, options) {
   }
   const uses = new Map();
   // Content that compares stores (`several`) is left out of a warehouse with one store: not a
-  // limitation to report, just nothing to compare.
-  const shown = item => !(item.several && options.singleStore);
+  // limitation to report, just nothing to compare. Content that shows one store's figures
+  // (`oneStore`) is left out where the Store filter can take several.
+  const shown = item => !(item.several && options.singleStore) && !(item.oneStore && !options.store && !options.singleStore);
   for (const question of questions.filter(shown)) {
     if (question.live && options.live?.ready !== true) {
       unavailable.push({name: question.name, reason: options.live?.reason ?? 'Live entitlement and cache policy have not been verified.'});
