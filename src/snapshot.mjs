@@ -172,13 +172,35 @@ async function markRevisions(api, owned) {
 // plan, every question and dashboard card run): v0.64.1 and v0.65.3, on 2026-11-08.
 export const SUPPORTED_ENGINES = /^v[01]\.6[45]\./;
 
+// Metabase lists direct and series placements, including dashboards in Trash.
+// A missing write permission on any of them protects the question too.
+export async function dashboardReferences(api, id) {
+  try {
+    const dashboards = await api('GET', `/api/card/${id}/dashboards`);
+    return dashboards.map(d => d.id);
+  } catch (error) {
+    if (error.status !== 403) throw error;
+    return null;
+  }
+}
+
 export async function snapshot(api, options, definitions = []) {
   const version = await api('GET', '/api/session/properties');
   if (!SUPPORTED_ENGINES.test(version.version?.tag || '')) throw new Error('This installer supports Metabase 0.64 and 0.65 (or 1.64 and 1.65). No content was changed.');
   // The zone Metabase computes relative dates in: its report time zone, or the server's when unset.
   // Public, so any administrator reads it. Read only: the installer never changes global settings.
   const settings = {reportTimeZone: typeof version['report-timezone-long'] === 'string' ? version['report-timezone-long'] : null};
-  return {...await managedSnapshot(api, options, definitions), settings};
+  const state = await managedSnapshot(api, options, definitions);
+  // Archiving a question removes it from every dashboard, including copies
+  // outside the managed collection. Only inspect references on explicit disable.
+  const liveReferences = new Map();
+  if (options.live?.disabled === true) {
+    const cards = [...state.owned].filter(([key, card]) => key.startsWith('question:live_') && !card.archived);
+    await readEach(cards, async ([, card]) => {
+      liveReferences.set(card.id, await dashboardReferences(api, card.id));
+    });
+  }
+  return {...state, settings, liveReferences};
 }
 
 async function managedSnapshot(api, options, definitions) {
@@ -399,6 +421,31 @@ function settingAdvice(settings, options) {
       'Report timezone to the recommended zone. The installer does not change global settings.'}];
 }
 
+// Trash has its own collection ID and archiving a question strips dashboard
+// placements. Only resume or restore our own archives with no subsequent edit.
+function restorableArchive(key, state) {
+  const object = state.owned.get(key);
+  if (!object?.archived || !(isLive(key) || key === 'dashboard:foundation') ||
+      state.unmarked.has(key) || state.duplicate.has(key)) return false;
+  const saved = marker(object.description);
+  if (!Number.isSafeInteger(state.collectionId) || saved?.liveHome !== state.collectionId ||
+      saved.scope !== state.scope || saved.key !== key || saved.pending) return false;
+  const restored = {...object, collection_id: saved.liveHome};
+  if (digest(contentOf(restored)) === saved.content) return true;
+  return object._kind === 'dashboard' && (recordedDashboardContents(restored).some(c => digest(c) === saved.content) ||
+    (object._revision === 'unedited' && (!saved.liveMeta || digest(dashboardMeta(object)) === saved.liveMeta)));
+}
+
+// A previous attempt may have stopped after archiving a dashboard but before
+// its questions. Its remaining placements can be removed unless it is returning.
+export function archivedDashboardIds(state, actions) {
+  const ids = new Set();
+  for (const key of ['dashboard:foundation', 'dashboard:live']) {
+    if (!actions.some(a => a.key === key) && restorableArchive(key, state)) ids.add(state.owned.get(key).id);
+  }
+  return ids;
+}
+
 export function makePlan(definition, state, options) {
   const nodes = [collectionDefinition(options), ...definition.nodes];
   const ids = new Map([...state.owned].map(([key, value]) => [key, value.id]));
@@ -432,18 +479,7 @@ export function makePlan(definition, state, options) {
       result = digest(withoutFieldTypes(current)) === digest(withoutFieldTypes(desired)) ? {action: 'resume'} :
         {action: 'conflict', reason: 'Incomplete content has changed; preserved.'};
     }
-    // Trash presents its own collection id, and archiving Live cards dissociates their dashcards on real Metabase.
-    // Only undo our own archive, in the original home, when content or revision history confirms no user edit.
-    if (isLive(node.key) && existing?.archived && Number.isSafeInteger(state.collectionId) && saved?.liveHome === state.collectionId &&
-        saved.scope === state.scope && saved.key === node.key && !saved.pending) {
-      const restored = {...existing, collection_id: saved.liveHome};
-      const readings = node.kind === 'dashboard' ? [contentOf(restored), ...recordedDashboardContents(restored)] : [contentOf(restored)];
-      const metaMatches = !saved.liveMeta || digest(dashboardMeta(existing)) === saved.liveMeta;
-      if (readings.some(c => digest(c) === saved.content) ||
-          (node.kind === 'dashboard' && existing._revision === 'unedited' && metaMatches)) {
-        result = {action: 'restore'};
-      }
-    }
+    if (restorableArchive(node.key, state)) result = {action: 'restore'};
     if (node.key === 'dashboard:foundation' && !options.live?.ready && !options.live?.disabled &&
         existing?.dashcards?.some(card => liveCards.has(card.card_id)))
       result = {action: 'blocked', reason: 'Existing Live tab preserved until availability is verified.'};
@@ -461,16 +497,27 @@ export function makePlan(definition, state, options) {
       before: listed ? saved.content : existing ? digest(contentOf(existing)) : null, ...result});
   }
   if (options.live?.disabled === true) {
+    const retiring = archivedDashboardIds(state, actions);
+    const foundation = actions.find(a => a.key === 'dashboard:foundation' && a.action === 'update');
+    if (foundation) retiring.add(foundation.id); // The replacement layout omits Live.
     // Archive the dashboard before its cards. Never adopt a manual archive or an edited object.
     for (const [key, object] of [...state.owned].sort((a, b) => a[0].localeCompare(b[0]))) {
       const saved = marker(object.description);
-      if (!isLive(key) || object.archived || !saved || saved.key !== key || saved.scope !== state.scope ||
+      // If Live was the only available tab there is no replacement layout.
+      // Archive that unedited Live-only dashboard too, so it can be restored
+      // with its original ID instead of leaving an empty dashboard behind.
+      const liveOnly = key === 'dashboard:foundation' && !actions.some(a => a.key === key) &&
+        object.dashcards?.some(c => liveCards.has(c.card_id)) &&
+        object.dashcards.every(c => c.card_id === null || liveCards.has(c.card_id));
+      if (!(isLive(key) || liveOnly) || object.archived || !saved || saved.key !== key || saved.scope !== state.scope ||
           saved.pending || object.collection_id !== state.collectionId || state.unmarked.has(key) || state.duplicate.has(key)) continue;
       const before = digest(contentOf(object));
       const readings = object._kind === 'dashboard' ? [contentOf(object), ...recordedDashboardContents(object)] : [contentOf(object)];
       const unedited = readings.some(c => digest(c) === saved.content) ||
         (object._kind === 'dashboard' && object._revision === 'unedited');
       if (!unedited) continue;
+      if (object._kind === 'dashboard') retiring.add(object.id);
+      else if (!state.liveReferences.get(object.id)?.every(id => retiring.has(id))) continue;
       actions.push({key, kind: object._kind, id: object.id, before, action: 'archive', source: saved.source,
         changes: [{field: 'archived', before: false, after: true}]});
     }

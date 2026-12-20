@@ -317,6 +317,10 @@ export function fakeMetabase() {
       const entityId = Number(url.searchParams.get('id'));
       return structuredClone([...(revisions.get(entityId) || [])].reverse());
     }
+    if (kind === 'card' && parts[3] === 'dashboards') {
+      return [...dashboards.values()].filter(d => d.dashcards.some(c => c.card_id === id || c.series?.some(s => s.id === id)))
+        .map(({id, name}) => ({id, name}));
+    }
     if (kind === 'metric') {
       const all = dimensions.get(id);
       if (method === 'GET') return {added: structuredClone(all), addable: []};

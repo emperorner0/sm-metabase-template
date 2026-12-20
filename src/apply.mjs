@@ -1,5 +1,5 @@
 import {marker, digest, definitionSource, stamp, cardContent, dashboardMeta, recordIds} from './ownership.mjs';
-import {snapshot, makePlan, contentOf, collectionDefinition, mappings, newestRevision, readObject} from './snapshot.mjs';
+import {snapshot, makePlan, contentOf, collectionDefinition, mappings, newestRevision, readObject, dashboardReferences, archivedDashboardIds} from './snapshot.mjs';
 
 async function curate(api, id, names) {
   const path = `/api/metric/${id}/dimension`;
@@ -98,6 +98,7 @@ export async function applyPlan(api, definition, options, reviewed, {notify = ()
     ids.set(node.key, object.id);
     notify(`${decision.action}: ${node.key}`);
   }
+  const archivedIds = archivedDashboardIds(state, fresh.actions);
   for (const decision of fresh.actions.filter(a => a.action === 'archive')) {
     const {key, kind, id} = decision;
     const object = await readObject(api, kind, id);
@@ -109,12 +110,17 @@ export async function applyPlan(api, definition, options, reviewed, {notify = ()
       if (revision !== null) saved.revision = revision;
       saved.liveMeta = digest(dashboardMeta(object));
     }
+    // Placements can change after the snapshot without changing the card.
+    // An updated foundation should already have dropped its Live tab by now.
+    if (kind === 'card' && !(await dashboardReferences(api, id))?.every(ref => archivedIds.has(ref)))
+      throw new Error(`Dashboard references changed for ${key}. Re-plan before archiving it.`);
     // Persist the archive marker before archiving so Metabase versions that ignore description alongside archived:true keep liveHome.
     await api('PUT', `/api/${kind}/${id}`, {description: stamp(object.description, saved)});
     await api('PUT', `/api/${kind}/${id}`, {archived: true});
     const archived = await readObject(api, kind, id);
     if (!archived.archived || marker(archived.description)?.liveHome !== state.collectionId)
       throw new Error(`Could not verify archive of ${key}. Re-plan before continuing.`);
+    if (kind === 'dashboard') archivedIds.add(id);
     notify(`archive: ${key}`);
   }
   return {ids: Object.fromEntries(ids), conflicts: fresh.actions.filter(a => ['conflict', 'blocked'].includes(a.action)),
