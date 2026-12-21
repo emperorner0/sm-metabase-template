@@ -247,6 +247,8 @@ const commerceFields = {
   },
   "obt_orders": {
     sm_valid_order_index:'type/Integer',is_recurring_subscription_order:'type/Boolean',
+    is_first_subscription_order:'type/Boolean',sm_zero_party_attribution_source:'type/Text',sm_order_landing_page:'type/Text',
+    sm_order_referrer_domain:'type/Text',sm_utm_campaign:'type/Text',
     order_net_revenue:'type/Float',
     "is_order_sm_valid": "type/Boolean",
     "order_processed_at_local_datetime": "type/DateTime",

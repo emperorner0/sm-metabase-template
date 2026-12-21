@@ -15,6 +15,20 @@ test('the visual fixture shows the same period revenue in KPIs, comparisons and 
   }
 });
 
+test('MTA coverage, gap reasons, Compare and model previews reconcile before rounding', () => {
+  const all = rows.mta_health.find(row => row.dimension === 'All orders');
+  const eligible = rows.mta_health.find(row => row.dimension === 'Marketing channel');
+  for (const table of [rows.mta_reasons, rows.mta_compare, rows.mta_sources]) {
+    assert.equal(sum(table, 'orders'), all.orders);
+    assert.equal(sum(table, 'revenue'), all.revenue);
+  }
+  assert.equal(rows.mta_compare.find(row => row.comparison === 'No journey credit').orders, all.orders - eligible.orders);
+  for (const model of ['first', 'linear', 'last']) {
+    assert.equal(sum(rows.mta_models, model + '_conversions'), eligible.orders);
+    assert.equal(sum(rows.mta_models, model + '_revenue'), rows.mta_model_totals[0].attributable_revenue);
+  }
+});
+
 test('the visual breakdowns reconcile to their totals before formatting', () => {
   assert.equal(sum(rows.contributions, 'period_net_revenue'), rows.kpis[0].net_revenue);
   assert.equal(sum(rows.purchase_mix, 'net_revenue'), rows.kpis[0].net_revenue);

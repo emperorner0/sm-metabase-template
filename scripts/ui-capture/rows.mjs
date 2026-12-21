@@ -448,18 +448,23 @@ export const rows = {
     ['Campaign',760,124000],['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000],['More than one touch',4010,601000]]
     .map(([dimension,orders,revenue]) => ({dimension,orders,order_share:orders/4120,revenue,revenue_share:revenue/618000})),
   mta_reasons:[['Creditable to a channel',2530,389000],['No tracked journey',0,null],['Only the purchase was recorded',110,14000],
-    ['Email or SMS, no creditable channel',1000,141000],['Tagged, but no channel rule matches',230,35000],['A channel the models never credit',20,3000],
+    ['Email or SMS, no creditable channel',1000,141000],['Tagged, but no channel rule matches',230,35000],['Ineligible visit or channel',20,3000],
     ['Only untagged visits',230,36000]].map(([reason,orders,revenue]) => ({reason,orders,order_share:orders/4120,revenue})),
   mta_sources:[{source_system:'Ga4',orders:2310,order_share:2310/4120,revenue:352000,creditable_share:0.66},
     {source_system:'Elevar',orders:1810,order_share:1810/4120,revenue:266000,creditable_share:0.56}],
-  mta_model_totals:[{modeled_purchases:3460,attributable_revenue:519000}],
-  mta_depth:[['1',2960,441000],['2',430,66000],['3',70,12000]].map(([distinct_values,purchases,revenue]) =>
-    ({distinct_values,purchases,purchase_share:purchases/3460,revenue})),
-  mta_models:[['Organic search',168000,161000,152000,1120,1080,1010],['Email',142000,149000,155000,960,1000,1050],
-    ['Meta',98000,92000,88000,640,610,580],['Google search non brand',62000,66000,70000,420,440,470],['Sms',49000,51000,54000,320,350,350]]
+  mta_compare:[['Same channel',2100,319000],['Different channel',400,65000],['No journey credit',1590,229000],['No clear order source',30,5000]]
+    .map(([comparison,orders,revenue],i)=>({comparison,orders,revenue,order_key:'sample-'+i,
+      order_source:['Google','Email','Meta',null][i],journey_last:['Google','Meta',null,'Email'][i]})),
+  mta_examples:[{reason:'Tagged, but no channel rule matches',order_key:'sample-7',source_system:'ga4',visit_example:'shopify / web',source_medium:'google / cpc',campaign:'(not set)',
+    referrer:null,landing_page:'/shop',revenue:160,next_step:'Check visit tags with SourceMedium support'}],
+  mta_model_totals:[{modeled_purchases:2530,attributable_revenue:389000}],
+  mta_depth:[['1',2030,311000],['2',430,66000],['3',70,12000]].map(([distinct_values,purchases,revenue]) =>
+    ({distinct_values,purchases,purchase_share:purchases/2530,revenue})),
+  mta_models:[['Organic search',168000,161000,152000,1120,1080,1010],['Affiliate',61000,70000,80000,350,400,460],
+    ['Meta',98000,92000,88000,640,610,580],['Google search non brand',62000,66000,69000,420,440,480]]
     .map(([dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions]) =>
       ({dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions})),
-  mta_days:[['Organic search',1180,4.9,171000],['Email',990,15.9,148000],['Meta',640,8.7,97000],['Sms',330,26,50000]]
+  mta_days:[['Organic search',1120,4.9,168000],['Affiliate',350,15.9,61000],['Meta',640,8.7,98000],['Google search non brand',420,26,62000]]
     .map(([first_value,purchases,average_days,revenue]) => ({first_value,purchases,average_days,revenue})),
   mta_ads:[
     {image_url:null,platform:'Meta',ad_id:'6885605',ad_name:'Tote in motion',campaign:'Summer',tactic:'prospecting',spend:7318.22,first_revenue:8421.91,

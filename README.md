@@ -61,10 +61,18 @@ delivers its tables, so a missing source never hides the others.
 | Inventory | Available units, out-of-stock positions and eligible positions; the lowest stock with on-hand, committed and incoming units, searchable by SKU or product and filtered by location (select a SKU to see it at every location); store–variant days of cover and upcoming renewal quantities against stock | `obt_inventory_positions` |
 | Customer service | Opened and closed tickets (spam excluded), full backlog by age, the oldest open tickets searchable by ID or subject and filtered by waiting time, priority, team or channel, first recorded agent response, resolution time for agent-handled tickets, single-message closure share and CSAT response rate | `obt_customer_support_tickets` |
 | Attribution | Primary labels on valid orders, online purchase cohorts, first, linear and last credit, order evidence and paid placements | `obt_orders`, `fct_order_attribution_signals`, `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily` |
-| Attribution health | Valid Online DTC orders (subscription renewals left out unless the Subscription renewals filter includes them): how many have a tracked journey, how many each multi-touch dimension (marketing channel, ad, campaign, ad group, landing page or email/SMS) can credit, why the rest cannot be credited to a channel, and orders by tracking source | `obt_orders`, `obt_purchase_journeys_with_mta_models` |
-| Model analysis | For one Model dimension and a Minimum distinct values filter: modeled purchases and attributable revenue, first, linear and last credit, journey depth, and average days from the first touch to the purchase by first-touch value | `obt_purchase_journeys_with_mta_models` |
-| Ad creatives | Spend, first, linear and last credit and ROAS for the 200 non-brand ads with the most spend, one row each with its image | `rpt_ad_attribution_performance_daily` |
+| Attribution health | Valid Online DTC orders by processed date, tracking coverage, reasons for gaps with recent examples and next steps, and each order’s winning source compared with journey last touch | `obt_orders`, `obt_purchase_journeys_with_mta_models`, `fct_order_attribution_signals` |
+| Model analysis | Journeys for the same order selection, narrowed by dimension and minimum distinct values. Shows first, linear and last credit, journey depth and time to purchase | `obt_orders`, `obt_purchase_journeys_with_mta_models` |
+| Ad creatives | Spend, first, linear and last credit and ROAS by touch date for the 200 non-brand ads with the most spend. Order filters do not apply | `rpt_ad_attribution_performance_daily` |
 | Data | Source availability per store, source freshness, the published metric catalog and the field dictionary | `sm_metadata` |
+
+Health and Model analysis exclude repeat recurring orders by default. Choosing
+Recurring includes renewals. Filter by purchase sequence, subscription, mixed
+cart, survey response, referral domain or order landing page. Leave a placeholder
+filter blank to include all orders, choose Only to isolate it or Exclude to remove
+it. Campaign `(not set)` can overlap either source / medium. Compare counts each
+order once, checking for missing journey credit before missing or conflicting
+priority-1 sources. The example columns describe one order per group.
 
 **SourceMedium start here**, a dashboard of its own, lists common questions,
 such as Weekly review, Product gainers or Cohort health. Select one to open its

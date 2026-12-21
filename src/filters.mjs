@@ -68,9 +68,18 @@ function registry({store, asOf}) {
       ['campaign', 'Campaign'], ['ad_group', 'Ad group'], ['landing_page', 'Landing page'], ['email_sms', 'Email/SMS']], 'marketing_channel')},
     {id: 'mta_min_values', name: 'Minimum distinct values', variable: 'number', type: 'number/=', sectionId: 'number', required: true, default: [1]},
     {id: 'mta_first_value', name: 'First-touch value', variable: 'text', ...text},
-    // Attribution health leaves subscription renewals out by default, as the App Starter does
-    // (foundation/sql/include/mta_health_orders.sql).
+    // Health and model analysis share their order population
+    // (foundation/sql/include/mta_order_scope.sql).
     {id: 'mta_renewals', name: 'Subscription renewals', variable: 'text', ...choice([['exclude', 'Exclude renewals'], ['include', 'Include renewals']], 'exclude')},
+    {id: 'mta_purchase', name: 'Purchase', variable: 'text', ...list([['first', 'First'], ['repeat', 'Repeat']])},
+    {id: 'mta_subscription', name: 'Subscription type', variable: 'text', ...list([['first', 'First subscription'], ['recurring', 'Recurring (includes renewals)'], ['once', 'One-time']])},
+    {id: 'mta_cart', name: 'Cart', variable: 'text', ...list([['mixed', 'Subscription & one-time']])},
+    {id: 'mta_response', name: 'Survey response', variable: 'text', ...list([['present', 'Answered'], ['missing', 'No response']])},
+    {id: 'mta_survey', name: 'Zero-party attribution contains', variable: 'text', ...text},
+    {id: 'mta_referrer', name: 'Referral domain contains', variable: 'text', ...text},
+    {id: 'mta_landing', name: 'Order landing page contains', variable: 'text', ...text},
+    ...[['mta_none', '(none) / (none)'], ['mta_direct', '(direct) / (none)'], ['mta_unset', 'Campaign (not set)']]
+      .map(([id, name]) => ({id, name, variable: 'text', ...list([['exclude', 'Exclude'], ['only', 'Only']])})),
     {id: 'mta_last_value', name: 'Last-touch value', variable: 'text', ...text},
     // The format's display name (foundation/sql/include/creative_format_filter.sql), so the
     // formats table's (none) row, a format a platform left blank, filters like any other.

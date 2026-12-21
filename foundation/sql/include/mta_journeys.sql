@@ -1,4 +1,5 @@
-WITH -- Multi-touch attribution in the Model dimension (published values: marketing_channel, ad, campaign,
+-- @include mta_order_scope
+, -- Multi-touch attribution in the Model dimension (published values: marketing_channel, ad, campaign,
 -- ad_group, landing_page, email_sms). One row per touch with that dimension's value and credit; the
 -- Date filter selects purchase dates and never cuts a journey's touches.
 mta_touches AS (
@@ -36,8 +37,9 @@ mta_touches AS (
   CASE {{mta_dimension}} WHEN 'marketing_channel' THEN days_to_conversion.marketing_channel WHEN 'ad' THEN days_to_conversion.ad
    WHEN 'campaign' THEN days_to_conversion.campaign WHEN 'ad_group' THEN days_to_conversion.ad_group
    WHEN 'landing_page' THEN days_to_conversion.landing_page WHEN 'email_sms' THEN days_to_conversion.email_sms END AS days_to_conversion
- FROM `EXPERIMENTAL.obt_purchase_journeys_with_mta_models`
- WHERE TRUE [[AND {{store}}]] AND {{date}}
+ FROM (SELECT *, DATE(purchase_local_datetime) AS date FROM `EXPERIMENTAL.obt_purchase_journeys_with_mta_models`) selected_calendar
+ WHERE {{date}} AND EXISTS (SELECT 1 FROM mta_scope o WHERE o.sm_store_id = selected_calendar.sm_store_id
+   AND o.sm_order_key = selected_calendar.purchase_sm_order_key)
 ), mta_journeys AS (
  -- A journey's first and last touch values are the touches that model credits.
  SELECT sm_store_id, purchase_sm_order_key, COUNTIF(is_purchase) AS purchase_rows,

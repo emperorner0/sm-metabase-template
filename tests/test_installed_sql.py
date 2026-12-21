@@ -24,7 +24,7 @@ cards = json.loads(subprocess.check_output(["node", "tests/installed-sql.mjs"], 
 def zoned_cards(zone):
     """The cards an install whose reporting store keeps `zone` writes."""
     return json.loads(subprocess.check_output(["node", "tests/installed-sql.mjs", zone], cwd=ROOT))
-params = {"date": "date BETWEEN DATE '2020-10-12' AND DATE '2020-10-13'",
+params = {"mta_renewals": "'exclude'", "date": "date BETWEEN DATE '2020-10-12' AND DATE '2020-10-13'",
           "cohort_age": "'1'", "grain": "'day'", "compare": "'previous'", "compare2": "'last_year'"}
 
 
@@ -1774,6 +1774,19 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([(r["channel"],r["first_credit"],r["last_credit"]) for r in result],
                          [("Closer",0,108),("Other channels",3,0)])
 
+    def mta_orders(self):
+        self.db.execute("""
+          CREATE TABLE tenant_sm_transformed_v2.obt_orders AS
+          SELECT 'a' sm_store_id, i sm_order_key, TRUE is_order_sm_valid, 'online_dtc' sm_channel,
+            TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime,
+            1 sm_valid_order_index, FALSE is_recurring_subscription_order, i = 3 is_first_subscription_order,
+            IF(i = 3, 'Subscription', 'One-time') sm_order_type, 'Podcast' sm_zero_party_attribution_source,
+            'google.com' sm_order_referrer_domain, '/shop' sm_order_landing_page,
+            CASE i WHEN 1 THEN '(none) / (none)' WHEN 2 THEN '(direct) / (none)' ELSE 'google / cpc' END sm_utm_source_medium,
+            IF(i <= 2, '(not set)', 'winter') sm_utm_campaign, 100 order_net_revenue
+          FROM range(1,6) t(i)
+        """)
+
     def test_mta_depth_sorts_by_count_and_keeps_zero_count_journeys_at_minimum_one(self):
         # Every struct carries all six dimensions, as the published table does, each with the same value.
         # Each journey is one touch and one purchase row with its distinct-value count.
@@ -1798,14 +1811,55 @@ class InstalledSql(unittest.TestCase):
             {dims("1")} days_to_conversion
           FROM (VALUES (1,0),(2,2),(3,10),(4,11),(5,3)) j(k,n) CROSS JOIN (VALUES (true),(false)) rows(purchase)
         """)
-        scope = dict(store="sm_store_id='a'", mta_dimension="'marketing_channel'",
-                     date="CAST(purchase_local_datetime AS DATE) = DATE '2020-10-12'")
+        self.mta_orders()
+        scope = dict(store="sm_store_id='a'", mta_dimension="'marketing_channel'")
+        def count(**filters):
+            return query(self.db, "mta_model_totals", mta_min_values="1", **scope, **filters)[0]["modeled_purchases"]
+        self.assertEqual(count(mta_none="'exclude'", mta_direct="'exclude'", mta_unset="'exclude'"), 3)
+        self.assertEqual(count(mta_subscription="'first'", mta_survey="'pod'", mta_referrer="'google'", mta_landing="'shop'"), 1)
+        self.assertEqual(count(mta_purchase="'repeat'"), 0)
         depth = query(self.db, "mta_depth", mta_min_values="1", **scope)
         # Text order would put 10 or more before 2.
         self.assertEqual([(r["distinct_values"], r["purchases"]) for r in depth],
                          [("0", 1), ("2", 1), ("3", 1), ("10 or more", 2)])
         self.assertEqual([r["distinct_values"] for r in query(self.db, "mta_depth", mta_min_values="3", **scope)],
                          ["3", "10 or more"])
+
+    def test_mta_compare_counts_orders_once_across_missing_and_conflicting_sources(self):
+        self.mta_orders()
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT 'a' sm_store_id, i purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+            IF(purchase,'purchase','visit') sm_event_name, struct_pack(marketing_channels := true) sm_is_purchase_attributable_by,
+            struct_pack(marketing_channel := IF(purchase,0,1)) last_touch_conversion_impact,
+            struct_pack(marketing_channel := 'meta') dimension_value
+          FROM range(1,5) t(i) CROSS JOIN (VALUES (true),(false)) rows(purchase);
+          CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
+          SELECT 'a' sm_store_id, i sm_order_key, 1 sm_utm_final_source_priority, channel sm_marketing_channel,
+            TIMESTAMP '2020-10-12 15:00:00' order_processed_at, TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime
+          FROM (VALUES (1,'email'),(2,'meta'),(3,'meta'),(3,'google')) t(i,channel);
+        """)
+        rows = query(self.db, "mta_compare", store="sm_store_id='a'")
+        self.assertEqual({r['comparison']: r['orders'] for r in rows},
+                         {'Same channel': 1, 'Different channel': 1, 'No clear order source': 2, 'No journey credit': 1})
+        self.assertEqual(sum(r['revenue'] for r in rows), 500)
+        different = next(r for r in rows if r['comparison'] == 'Different channel')
+        self.assertEqual((different["order_key"], different["order_source"], different["journey_last"]), (1, "email", "meta"))
+        self.db.execute("""
+          UPDATE tenant_sm_transformed_v2.obt_orders SET sm_valid_order_index = 2,
+            is_recurring_subscription_order = true, sm_order_type = 'Subscription & One-time' WHERE sm_order_key = 1
+        """)
+        recurring = query(self.db, "mta_compare", mta_subscription="'recurring'", mta_cart="'mixed'")
+        self.assertEqual(recurring, [different])
+        self.db.execute("""
+          INSERT INTO tenant_sm_experimental.obt_purchase_journeys_with_mta_models
+          SELECT * REPLACE (struct_pack(marketing_channel := 'search') AS dimension_value)
+          FROM tenant_sm_experimental.obt_purchase_journeys_with_mta_models
+          WHERE purchase_sm_order_key = 1 AND sm_event_name = 'visit'
+        """)
+        ambiguous, = query(self.db, "mta_compare", mta_subscription="'recurring'")
+        self.assertEqual((ambiguous["comparison"], ambiguous["journey_last"]), ("No journey credit", None))
 
     def test_mta_ads_names_platforms_and_unnamed_ads_and_leaves_out_brand(self):
         self.db.execute("""
@@ -1850,7 +1904,8 @@ class InstalledSql(unittest.TestCase):
             {dims("2")} days_to_conversion
           FROM (VALUES (true),(false)) rows(purchase)
         """)
-        scope = dict(store="sm_store_id='a'", mta_min_values="1", date="CAST(purchase_local_datetime AS DATE) = DATE '2020-10-12'")
+        self.mta_orders()
+        scope = dict(store="sm_store_id='a'", mta_min_values="1")
         channel = dict(scope, mta_dimension="'marketing_channel'")
         self.assertEqual([r["dimension_value"] for r in query(self.db, "mta_models", **channel)], ["Google search non brand"])
         self.assertEqual([r["first_value"] for r in query(self.db, "mta_days", **channel)], ["Google search non brand"])
@@ -1873,7 +1928,9 @@ class InstalledSql(unittest.TestCase):
             TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime,
             CASE WHEN i = 10 THEN NULL WHEN i IN (2, 9) THEN 2 ELSE 1 END sm_valid_order_index,
             CASE WHEN i = 9 THEN NULL ELSE i IN (2, 10) END is_recurring_subscription_order,
-            (10 * i)::decimal(18,2) order_net_revenue FROM range(1, 11) t(i);
+            FALSE is_first_subscription_order, 'One-time' sm_order_type, NULL::varchar sm_zero_party_attribution_source,
+            'google.com' sm_order_referrer_domain, '/shop' sm_order_landing_page, 'google / cpc' sm_utm_source_medium,
+            'winter' sm_utm_campaign, (10 * i)::decimal(18,2) order_net_revenue FROM range(1, 11) t(i);
           CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
           SELECT 'a' sm_store_id, i purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
             IF(purchase, 'purchase', 'visit') sm_event_name, 'ga4' source_system,
@@ -1889,12 +1946,16 @@ class InstalledSql(unittest.TestCase):
           FROM range(1, 7) t(i) CROSS JOIN (VALUES (true), (false)) rows(purchase)
           WHERE purchase OR i != 2;
         """)
+        examples = query(self.db, "mta_examples", store="sm_store_id='a'")
+        self.assertEqual({row["order_key"] for row in examples}, {3, 4, 5, 6, 7, 9, 10})
+        self.assertEqual({r["order_key"]: r["visit_example"] for r in examples if r["visit_example"]},
+                         {4: "shopify / web", 5: "brand_search"})
         def reasons(**filters):
             return {r["reason"]: r["orders"] for r in query(self.db, "mta_reasons", store="sm_store_id='a'", **filters)}
         self.assertEqual(reasons(mta_renewals="'exclude'"), {
             "Creditable to a channel": 1, "No tracked journey": 3, "Only the purchase was recorded": 0,
             "Email or SMS, no creditable channel": 1, "Tagged, but no channel rule matches": 1,
-            "A channel the models never credit": 1, "Only untagged visits": 1})
+            "Ineligible visit or channel": 1, "Only untagged visits": 1})
         self.assertEqual(reasons(mta_renewals="'include'")["Only the purchase was recorded"], 1)
         health = {r["dimension"]: r for r in query(self.db, "mta_health", store="sm_store_id='a'", mta_renewals="'exclude'")}
         self.assertEqual([health[k]["orders"] for k in ("All orders", "Tracked journey", "Marketing channel", "More than one touch")],
