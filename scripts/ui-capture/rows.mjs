@@ -448,7 +448,7 @@ export const rows = {
     ['Campaign',760,124000],['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000],['More than one touch',4010,601000]]
     .map(([dimension,orders,revenue]) => ({dimension,orders,order_share:orders/4120,revenue,revenue_share:revenue/618000})),
   mta_reasons:[['Creditable to a channel',2530,389000],['No tracked journey',0,null],['Only the purchase was recorded',110,14000],
-    ['Only email or SMS touches',1000,141000],['Tagged, but no channel rule matches',230,35000],['Only touches attribution leaves out',20,3000],
+    ['Email or SMS, no creditable channel',1000,141000],['Tagged, but no channel rule matches',230,35000],['A channel the models never credit',20,3000],
     ['Only untagged visits',230,36000]].map(([reason,orders,revenue]) => ({reason,orders,order_share:orders/4120,revenue})),
   mta_sources:[{source_system:'Ga4',orders:2310,order_share:2310/4120,revenue:352000,creditable_share:0.66},
     {source_system:'Elevar',orders:1810,order_share:1810/4120,revenue:266000,creditable_share:0.56}],

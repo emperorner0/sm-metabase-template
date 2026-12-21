@@ -1864,13 +1864,16 @@ class InstalledSql(unittest.TestCase):
 
     def test_attribution_health_counts_valid_online_orders_by_one_reason_each(self):
         # Orders 1-7: creditable, a purchase-only renewal, email or SMS only, an unmatched tag, brand search,
-        # only (not set) tags, and one with no tracked journey. Order 8 is not valid.
+        # only (not set) tags, and one with no tracked journey. Order 8 is not valid. Orders 9 and 10 are repeat
+        # orders missing one renewal field each, so neither is a renewal; neither has a journey.
         self.db.execute("""
           CREATE SCHEMA tenant_sm_experimental;
           CREATE TABLE tenant_sm_transformed_v2.obt_orders AS
           SELECT 'a' sm_store_id, 'online_dtc' sm_channel, i sm_order_key, i != 8 is_order_sm_valid,
-            TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime, IF(i = 2, 2, 1) sm_valid_order_index,
-            i = 2 is_recurring_subscription_order, (10 * i)::decimal(18,2) order_net_revenue FROM range(1, 9) t(i);
+            TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime,
+            CASE WHEN i = 10 THEN NULL WHEN i IN (2, 9) THEN 2 ELSE 1 END sm_valid_order_index,
+            CASE WHEN i = 9 THEN NULL ELSE i IN (2, 10) END is_recurring_subscription_order,
+            (10 * i)::decimal(18,2) order_net_revenue FROM range(1, 11) t(i);
           CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
           SELECT 'a' sm_store_id, i purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
             IF(purchase, 'purchase', 'visit') sm_event_name, 'ga4' source_system,
@@ -1889,16 +1892,16 @@ class InstalledSql(unittest.TestCase):
         def reasons(**filters):
             return {r["reason"]: r["orders"] for r in query(self.db, "mta_reasons", store="sm_store_id='a'", **filters)}
         self.assertEqual(reasons(mta_renewals="'exclude'"), {
-            "Creditable to a channel": 1, "No tracked journey": 1, "Only the purchase was recorded": 0,
-            "Only email or SMS touches": 1, "Tagged, but no channel rule matches": 1,
-            "Only touches attribution leaves out": 1, "Only untagged visits": 1})
+            "Creditable to a channel": 1, "No tracked journey": 3, "Only the purchase was recorded": 0,
+            "Email or SMS, no creditable channel": 1, "Tagged, but no channel rule matches": 1,
+            "A channel the models never credit": 1, "Only untagged visits": 1})
         self.assertEqual(reasons(mta_renewals="'include'")["Only the purchase was recorded"], 1)
         health = {r["dimension"]: r for r in query(self.db, "mta_health", store="sm_store_id='a'", mta_renewals="'exclude'")}
         self.assertEqual([health[k]["orders"] for k in ("All orders", "Tracked journey", "Marketing channel", "More than one touch")],
-                         [6, 5, 1, 5])
-        self.assertEqual(health["All orders"]["revenue"], 10 + 30 + 40 + 50 + 60 + 70)
+                         [8, 5, 1, 5])
+        self.assertEqual(health["All orders"]["revenue"], 10 + 30 + 40 + 50 + 60 + 70 + 90 + 100)
         sources = query(self.db, "mta_sources", store="sm_store_id='a'", mta_renewals="'exclude'")
-        self.assertEqual([(r["source_system"], r["orders"]) for r in sources], [("Ga4", 5), ("No tracked journey", 1)])
+        self.assertEqual([(r["source_system"], r["orders"]) for r in sources], [("Ga4", 5), ("No tracked journey", 3)])
 
     def test_attribution_keeps_missing_conflicting_and_duplicate_evidence(self):
         self.db.execute("""
