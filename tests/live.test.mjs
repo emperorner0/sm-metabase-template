@@ -6,8 +6,9 @@ import {installedQuery} from '../src/content.mjs';
 import {readLiveCapability} from '../src/http.mjs';
 import {reportingMoney} from '../src/formats.mjs';
 import {options, fakeMetabase, fixtureFoundation, foundationTables, liveTable} from './fixtures.mjs';
-import {snapshot, makePlan} from '../src/snapshot.mjs';
+import {snapshot, makePlan, contentOf} from '../src/snapshot.mjs';
 import {applyPlan} from '../src/apply.mjs';
+import {dashboardContent, digest, marker, stamp} from '../src/ownership.mjs';
 const tables = [{name: 'dim_stores', schema: options.dataset, fields: ['sm_store_id', 'store_name'].map((name, id) => ({name, id}))},
   {name: LIVE_TABLE, schema: options.dataset, fields: liveReaders.columns.map((field, id) => ({...field, id}))}];
 const catalog = {models: [], metrics: [], unavailable: []};
@@ -48,6 +49,15 @@ test('Live cards bind the contract readers over the selected stores, with no for
   // A percent change needs a positive comparison; several stores name the store on each row.
   assert.match(sql.live_orders, /IF\(compared\.comparison > 0, SAFE_DIVIDE/);
   assert.match(sql.live_orders, /IF\(scope\.several, CONCAT\(roster\.store_name/);
+  // Currency rows stay formatted (unlabeled) when a store has no store_currency_code.
+  for (const key of ['live_orders', 'live_ads']) {
+    for (const field of ['compared.value', 'compared.comparison']) {
+      assert.ok(
+        sql[key].includes(`WHEN 'currency' THEN IF(compared.store_currency_code IS NULL, FORMAT("%'.2f", ${field}), FORMAT("%s %'.2f", compared.store_currency_code, ${field}))`),
+        `${key} must guard NULL store_currency_code for ${field}`,
+      );
+    }
+  }
   assert.match(sql.live_headline, /prior_day_value, today\.prior_week_value\), NULL\)\) AS comparison_gross_after_discounts/);
   assert.match(sql.live_ads, /marketing_efficiency_ratio_gross_after_discounts_summary/);
   assert.match(sql.live_pacing, /curve\.metric_name = 'order_gross_revenue_after_discounts_summary'/);
@@ -150,16 +160,28 @@ test('Live numbers keep their contract format and each row currency, and the com
 
 test('number cards install only where the Store filter takes one store', () => {
   const keys = opts => definitions(catalog, tables, foundationSql(), {...opts, live: {ready: true}}).nodes.map(n => n.key);
-  const dashboard = opts => definitions(catalog, tables, foundationSql(), {...opts, live: {ready: true}}).nodes
-    .find(n => n.key === 'dashboard:live').layout.cards.map(c => c.key);
+  const cards = opts => definitions(catalog, tables, foundationSql(), {...opts, live: {ready: true}}).nodes
+    .find(n => n.key === 'dashboard:live').layout.cards;
   for (const opts of [options, {...options, store: null, singleStore: true}]) {
     assert.ok(keys(opts).includes('question:live_headline'));
-    assert.ok(dashboard(opts).includes('question:live_headline_orders'));
+    const placed = cards(opts);
+    assert.ok(placed.some(c => c.key === 'question:live_headline_orders'));
+    assert.deepEqual(placed.find(c => c.key === 'question:live_pacing'), {key: 'question:live_pacing', row: 0, col: 7, size_x: 17, size_y: 7, tab: null});
+    assert.deepEqual(placed.find(c => c.key === 'question:live_pacing_orders'), {key: 'question:live_pacing_orders', row: 7, col: 7, size_x: 17, size_y: 7, tab: null});
   }
   const several = {...options, store: null, singleStore: false};
   assert.ok(!keys(several).some(key => key.startsWith('question:live_headline')));
-  assert.deepEqual(dashboard(several), ['live_pacing', 'live_pacing_orders', 'live_orders', 'live_ads', 'live_sessions', 'live_status']
+  const multiCards = cards(several);
+  assert.deepEqual(multiCards.map(c => c.key), ['live_pacing', 'live_pacing_orders', 'live_orders', 'live_ads', 'live_sessions', 'live_status']
     .map(key => 'question:' + key));
+  // Without single-store number cards, both pacing charts span all 24 columns from col 0 with no left gap.
+  assert.deepEqual(multiCards.find(c => c.key === 'question:live_pacing'), {key: 'question:live_pacing', row: 0, col: 0, size_x: 24, size_y: 7, tab: null});
+  assert.deepEqual(multiCards.find(c => c.key === 'question:live_pacing_orders'), {key: 'question:live_pacing_orders', row: 7, col: 0, size_x: 24, size_y: 7, tab: null});
+  for (const row of new Set(multiCards.map(c => c.row))) {
+    const rowCards = multiCards.filter(c => c.row === row).sort((a, b) => a.col - b.col);
+    assert.equal(rowCards[0].col, 0, `row ${row} must start at col 0`);
+    assert.equal(rowCards.reduce((sum, c) => sum + c.size_x, 0), 24, `row ${row} must fill 24 columns`);
+  }
 });
 
 test('archive only on explicit disable and restore the same managed IDs', async () => {
@@ -496,4 +518,32 @@ test('an interrupted Live archive resumes without removing a new dashboard place
   assert.deepEqual(dashboards.get(custom.id).dashcards, [{card_id: used}]);
   assert.ok(cards.get(ids['question:live_status']).archived);
   assert.deepEqual((await sync(enabled)).ids, ids);
+});
+
+test('restoring Live accepts an archived dashboard whose recorded content used Metabase storage order', async () => {
+  const m = fakeMetabase();
+  const sync = async live => {
+    const opts = {...options, live};
+    const definition = definitions(catalog, tables, foundationSql(), opts);
+    const plan = makePlan(definition, await snapshot(m.api, opts, definition.nodes), opts);
+    return applyPlan(m.api, definition, opts, plan);
+  };
+  const enabled = {ready: true}, off = {ready: false, disabled: true};
+  const {ids} = await sync(enabled);
+  await sync(off);
+  const liveDashId = ids['dashboard:live'];
+  const dash = m.dashboards.get(liveDashId);
+  assert.ok(dash.archived);
+  // Simulate a pre-6414b66 archived dashboard whose stored dashcard order differs from canonical sorted order,
+  // and whose marker recorded that stored order.
+  dash.dashcards.reverse();
+  const saved = marker(dash.description);
+  const effective = {...dash, collection_id: saved.liveHome};
+  const storedDigest = digest(dashboardContent(effective, {stored: true}));
+  assert.notEqual(storedDigest, digest(contentOf({...effective, _kind: 'dashboard'})));
+  dash.description = stamp(dash.description, {...saved, content: storedDigest});
+  const restored = await sync(enabled);
+  assert.deepEqual(restored.ids, ids);
+  assert.ok(!m.dashboards.get(liveDashId).archived);
+  assert.ok(m.dashboards.get(liveDashId).dashcards.length > 0);
 });
