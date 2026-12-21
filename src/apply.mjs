@@ -1,4 +1,4 @@
-import {marker, digest, definitionSource, stamp, cardContent, dashboardMeta, recordIds} from './ownership.mjs';
+import {marker, digest, definitionSource, stamp, cardContent, dashboardMeta, recordedDashboardContents, recordIds} from './ownership.mjs';
 import {snapshot, makePlan, contentOf, collectionDefinition, mappings, newestRevision, readObject, dashboardReferences, archivedDashboardIds} from './snapshot.mjs';
 
 async function curate(api, id, names) {
@@ -40,8 +40,10 @@ function matchesReview(live, decision, actions) {
   if (digest(contentOf(live)) === decision.before) return true;
   if (live._kind !== 'dashboard') return false;
   const saved = marker(live.description);
+  if (!saved) return false;
   const effective = live.archived ? {...live, collection_id: saved.liveHome} : live;
-  if (digest(contentOf(effective)) !== saved.content) return false;
+  const readings = [contentOf(effective), ...recordedDashboardContents(effective)];
+  if (!readings.some(c => digest(c) === saved.content)) return false;
   const restored = new Set(actions.filter(a => a.kind === 'card' && a.action === 'restore').map(a => a.id));
   const dashcards = live.dashcards.filter(c => !restored.has(c.card_id));
   return digest(contentOf({...live, dashcards})) === decision.before;

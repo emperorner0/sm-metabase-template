@@ -1038,8 +1038,8 @@ function baseDashboards() {
     {key: 'dashboard:live', label: 'Today (Live)', name: 'SourceMedium Today (Live)',
       description: 'Live · provisional. Store-local today, each figure against the same part of the comparison day. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
       // Each lead figure beside its pacing, as the App Starter and the iPhone app lead, then every
-      // metric by section, then availability. A warehouse with several stores in scope has no
-      // number cards, so its charts and lists keep their places.
+      // metric by section, then availability. Without single-store number cards, each pacing chart
+      // spans the full 24 columns from col 0 (see dashboards()).
       tabs: [], cards: [layout('live_headline', 0, 0, 7, 7), layout('live_pacing', 0, 7, 17, 7),
         layout('live_headline_orders', 7, 0, 7, 7), layout('live_pacing_orders', 7, 7, 17, 7),
         layout('live_orders', 14, 0, 12, 9), layout('live_ads', 14, 12, 12, 9),
@@ -1245,8 +1245,15 @@ export function withAdminLink(cards, adminUrl, publicDemo = false) {
   return [...links, ...cards.map(card => ({...card, row: card.row + height(card.tab)}))];
 }
 
-export function dashboards() {
-  return reportLayouts;
+export function dashboards(options) {
+  if (!options || options.store || options.singleStore) return reportLayouts;
+  return reportLayouts.map(report => report.key !== 'dashboard:live' ? report : {
+    ...report,
+    cards: report.cards.map(card =>
+      card.key === 'question:live_pacing' || card.key === 'question:live_pacing_orders'
+        ? {...card, col: 0, size_x: 24}
+        : card),
+  });
 }
 
 /** The combined dashboard: every available dashboard above, one tab each. */

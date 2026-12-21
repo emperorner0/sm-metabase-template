@@ -50,9 +50,9 @@ const sameInputs = (a, b) => a.type === b.type && JSON.stringify(a.inputs) === J
 // listed before it (total_ad_spend and total_ad_spend_summary) would only repeat its value.
 export const listedMetrics = family => familyMetrics(family).sort((a, b) => order(a.name) - order(b.name))
   .filter((metric, i, sorted) => !sorted.slice(0, i).some(earlier => sameInputs(earlier, metric)));
-// Text for one row's value in its contract format; money carries the row's own currency.
+// Text for one row's value in its contract format; money carries the row's own currency when known.
 const formatted = field => `CASE listed.value_format
-        WHEN 'currency' THEN FORMAT("%s %'.2f", compared.store_currency_code, ${field})
+        WHEN 'currency' THEN IF(compared.store_currency_code IS NULL, FORMAT("%'.2f", ${field}), FORMAT("%s %'.2f", compared.store_currency_code, ${field}))
         WHEN 'percent' THEN FORMAT('%.2f%%', ${field} * 100)
         WHEN 'count' THEN FORMAT("%'d", CAST(ROUND(${field}) AS INT64))
         ELSE FORMAT('%.2f', ${field}) END`;
