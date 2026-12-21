@@ -68,6 +68,9 @@ function registry({store, asOf}) {
       ['campaign', 'Campaign'], ['ad_group', 'Ad group'], ['landing_page', 'Landing page'], ['email_sms', 'Email/SMS']], 'marketing_channel')},
     {id: 'mta_min_values', name: 'Minimum distinct values', variable: 'number', type: 'number/=', sectionId: 'number', required: true, default: [1]},
     {id: 'mta_first_value', name: 'First-touch value', variable: 'text', ...text},
+    // Attribution health leaves subscription renewals out by default, as the App Starter does
+    // (foundation/sql/include/mta_health_orders.sql).
+    {id: 'mta_renewals', name: 'Subscription renewals', variable: 'text', ...choice([['exclude', 'Exclude renewals'], ['include', 'Include renewals']], 'exclude')},
     {id: 'mta_last_value', name: 'Last-touch value', variable: 'text', ...text},
     // The format's display name (foundation/sql/include/creative_format_filter.sql), so the
     // formats table's (none) row, a format a platform left blank, filters like any other.

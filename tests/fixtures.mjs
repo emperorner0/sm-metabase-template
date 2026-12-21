@@ -231,7 +231,8 @@ const commerceFields = {
     "first_touch_conversion_impact": "type/Text",
     "last_touch_conversion_impact": "type/Text",
     "purchase_local_datetime": "type/Text",
-    "sm_store_id": "type/Text"
+    "sm_store_id": "type/Text",
+    is_valid_touch:'type/Text', attribution_metadata:'type/Text'
   },
   "rpt_shopify_order_fulfillment": {
     "first_delivered_at": "type/Text",
@@ -246,6 +247,7 @@ const commerceFields = {
   },
   "obt_orders": {
     sm_valid_order_index:'type/Integer',is_recurring_subscription_order:'type/Boolean',
+    order_net_revenue:'type/Float',
     "is_order_sm_valid": "type/Boolean",
     "order_processed_at_local_datetime": "type/DateTime",
     "sm_order_key": "type/Text",

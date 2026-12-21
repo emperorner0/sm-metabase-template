@@ -443,10 +443,15 @@ export const rows = {
   paid_attribution:[
     {platform:'Meta',campaign:'Summer',creative:'Tote in motion',credit_scope:'Ad',spend:900,platform_conversions:31,first_credit:22,linear_credit:19.5,last_credit:18,placement_count:2,listed_spend_share:1,listed_last_share:1},
     {platform:'Google',campaign:'Brand',creative:'Store name',credit_scope:'Brand',spend:320,platform_conversions:25,first_credit:0,linear_credit:0,last_credit:0,placement_count:2,listed_spend_share:1,listed_last_share:1}],
-  mta_health:[['All tracked purchases',4120,618000],['Marketing channel',3460,519000],['Ad',820,131000],['Campaign',760,124000],
-    ['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000]].map(([dimension,purchases,revenue]) =>
-    ({dimension,purchases,purchase_share:purchases/4120,revenue,revenue_share:revenue/618000})),
-  mta_sources:[{source_system:'ga4',purchases:2310,purchase_share:2310/4120,revenue:352000},{source_system:'elevar',purchases:1810,purchase_share:1810/4120,revenue:266000}],
+  // Attribution health counts valid Online DTC orders, renewals left out: 4,120 orders, all tracked.
+  mta_health:[['All orders',4120,618000],['Tracked journey',4120,618000],['Marketing channel',2530,389000],['Ad',820,131000],
+    ['Campaign',760,124000],['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000],['More than one touch',4010,601000]]
+    .map(([dimension,orders,revenue]) => ({dimension,orders,order_share:orders/4120,revenue,revenue_share:revenue/618000})),
+  mta_reasons:[['Creditable to a channel',2530,389000],['No tracked journey',0,null],['Only the purchase was recorded',110,14000],
+    ['Only email or SMS touches',1000,141000],['Tagged, but no channel rule matches',230,35000],['Only touches attribution leaves out',20,3000],
+    ['Only untagged visits',230,36000]].map(([reason,orders,revenue]) => ({reason,orders,order_share:orders/4120,revenue})),
+  mta_sources:[{source_system:'Ga4',orders:2310,order_share:2310/4120,revenue:352000,creditable_share:0.66},
+    {source_system:'Elevar',orders:1810,order_share:1810/4120,revenue:266000,creditable_share:0.56}],
   mta_model_totals:[{modeled_purchases:3460,attributable_revenue:519000}],
   mta_depth:[['1',2960,441000],['2',430,66000],['3',70,12000]].map(([distinct_values,purchases,revenue]) =>
     ({distinct_values,purchases,purchase_share:purchases/3460,revenue})),

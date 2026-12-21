@@ -151,6 +151,11 @@ const ORDER_EVIDENCE_FIELDS = [...SIGNAL_FIELDS, 'sm_utm_source', 'sm_utm_medium
 // include/signals_selected reads the UTC partition column as well as the store-local day.
 const JOURNEY_EVIDENCE = {...JOURNEY_SOURCE, fct_order_attribution_signals: [...SIGNAL_FIELDS, 'order_processed_at', 'attribution_signal_parsed']};
 const journey = {table: 'obt_orders', date: 'order_processed_at_local_datetime', dateAlias: 'selected_calendar.date', requires: JOURNEY_SOURCE};
+// What include/mta_health_orders reads: valid Online DTC orders and their tracked journeys.
+const MTA_HEALTH = {table: 'obt_orders', date: 'order_processed_at_local_datetime', dateAlias: 'selected_calendar.date',
+  requires: {obt_orders: [...ELIGIBLE_ORDERS_SOURCE.obt_orders, 'sm_channel', 'sm_valid_order_index', 'is_recurring_subscription_order', 'order_net_revenue'],
+    obt_purchase_journeys_with_mta_models: ['sm_store_id', 'purchase_sm_order_key', 'purchase_local_datetime', 'sm_event_name', 'source_system',
+      'sm_is_purchase_attributable_by', 'is_valid_touch', 'dimension_value', 'attribution_metadata']}};
 // What include/billing_states reads; every question that includes it requires all of it.
 const BILLING_SOURCE = {obt_subscription_charges: ['sm_store_id', 'charge_id', 'charge_currency_code', 'charge_amount', 'charge_scheduled_date', 'charge_retry_at', 'charge_error_type', 'charge_status', 'is_failed', 'reporting_timezone']};
 // The ticket fields a closed ticket needs (foundation/sql/include/closed_ticket.sql).
@@ -725,14 +730,17 @@ export const questions = [
   // Multi-touch attribution: the four modules of SourceMedium's MTA dashboard over the published journeys
   // (purchase date) and ad attribution (touch date). The Model dimension and Minimum distinct values
   // filters choose the journeys (foundation/sql/include/mta_journeys.sql).
-  {key: 'mta_health', experimental: true, name: 'Attributable purchases by dimension', table: MTA_JOURNEYS, date: 'purchase_local_datetime',
-    requires: {[MTA_JOURNEYS]: ['sm_store_id', 'purchase_local_datetime', 'sm_event_name', 'purchase_order_revenue', 'sm_is_purchase_attributable_by']},
-    description: 'Every published purchase journey with a purchase date in range, then the purchases each dimension can credit: at least one valid touch there (for channel, ad, campaign and ad group, one that is not email or SMS). Shares are of all published purchases and their revenue. Each order counts once.',
-    columns: headings({dimension: 'Dimension', purchases: 'Purchases', purchase_share: 'Share of purchases', revenue: 'Revenue', revenue_share: 'Share of revenue'})},
-  {key: 'mta_sources', experimental: true, name: 'Purchase journeys by source system', table: MTA_JOURNEYS, date: 'purchase_local_datetime',
-    requires: {[MTA_JOURNEYS]: ['sm_store_id', 'purchase_local_datetime', 'sm_event_name', 'purchase_order_revenue', 'source_system']},
-    description: 'The website event feed each published journey came from. When several feeds recorded an order, SourceMedium keeps the journey with the most attribution detail.',
-    columns: headings({purchases: 'Purchases', purchase_share: 'Share of purchases', revenue: 'Revenue'})},
+  // Attribution health: valid Online DTC orders by processed date, renewals left out unless included
+  // (foundation/sql/include/mta_health_orders.sql), as on the App Starter's Attribution health.
+  {...MTA_HEALTH, key: 'mta_health', name: 'Orders attribution can credit',
+    description: 'Valid Online DTC orders in range (subscription renewals left out unless the Subscription renewals filter includes them), then how many have a tracked journey, how many each dimension can credit (at least one valid touch there; for channel, ad, campaign and ad group, one that is not email or SMS), and how many recorded more than the purchase. Shares are of all the orders and their net revenue. Multi-touch attribution counts every published journey, so its counts are higher.',
+    columns: headings({dimension: 'Measure', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue', revenue_share: 'Share of revenue'})},
+  {...MTA_HEALTH, key: 'mta_reasons', name: 'Why orders cannot be credited to a channel',
+    description: 'Each order not creditable to a channel falls in the first reason that applies: no tracked journey; only the purchase was recorded; only email or SMS channel touches; a touch tagged (UTM source or medium, or referrer) that no channel rule matched; only touches with a channel the models leave out, such as brand search; or only untagged visits. (not set) counts as no tag. With the creditable orders they add up to every order.',
+    columns: headings({reason: 'Reason', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue'})},
+  {...MTA_HEALTH, key: 'mta_sources', name: 'Orders by tracking source',
+    description: 'The website event feed that recorded each order\'s purchase. When several feeds recorded an order, SourceMedium keeps the journey with the most attribution detail. Orders with no tracked journey are one row.',
+    columns: headings({source_system: 'Tracking source', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue', creditable_share: 'Creditable to a channel'})},
   {key: 'mta_model_totals', experimental: true, name: 'Modeled purchases', table: MTA_JOURNEYS, date: 'purchase_local_datetime',
     requires: {[MTA_JOURNEYS]: MTA_FIELDS}, display: 'scalar', settings: neutralScalar('modeled_purchases'),
     description: 'Purchases attributable in the Model dimension with at least Minimum distinct values, and the first- and last-touch values selected.',
@@ -863,6 +871,7 @@ export const columnTitles = {
 // compare2_<column> display like <column>; tests/formats.test.mjs requires every output
 // to be one of these or a dimension, so a new column cannot ship unformatted.
 export const outputFormats = {
+  order_share: 'percent', creditable_share: 'percent',
   purchases: 'count', purchase_share: 'percent', revenue: 'currency', revenue_share: 'percent', modeled_purchases: 'count',
   attributable_revenue: 'currency', first_revenue: 'currency', linear_revenue: 'currency', last_revenue: 'currency',
   first_conversions: 'number', linear_conversions: 'number', last_conversions: 'number', average_days: 'number',
@@ -963,6 +972,9 @@ export const outputFormats = {
 };
 /** Outputs that are labels, dates or identifiers rather than measures. */
 export const outputDimensions = [
+  // Attribution health's per-touch and per-order flags (foundation/sql/include/mta_health_orders.sql).
+  'attributable_by', 'channel_touch', 'referrer', 'by_marketing_channel', 'by_ad', 'by_campaign', 'by_ad_group', 'by_landing_page',
+  'by_email_sms', 'multi_touch', 'unmatched', 'excluded', 'renewal', 'tracked',
   'dimension', 'dimension_value', 'distinct_values', 'first_value', 'last_value', 'touch_value', 'is_purchase', 'attributable', 'ad_id', 'ad_name', 'tactic', 'kept_value',
   'selection_last_index', 'comparison_last_index', 'latest', 'cutoff',
   'sm_order_key','opener','closer','journey_status','primary_channel','survey','discount','primary_label','discovery',
@@ -1087,7 +1099,7 @@ function baseDashboards() {
     {key: 'dashboard:mta', label: 'Multi-touch attribution', name: 'SourceMedium multi-touch attribution',
       description: 'Purchase journeys credited under first-touch, last-touch and linear models, by purchase date; Ad creatives by touch date. MTA credit is not the order-level attribution on the Attribution dashboard, a platform claim or incremental sales.',
       tabs: ['Attribution health', 'Model analysis', 'Ad creatives'], cards: [
-        layout('mta_health', 0, 0, 24, 8, 0), layout('mta_sources', 8, 0, 24, 4, 0),
+        layout('mta_health', 0, 0, 24, 8, 0), layout('mta_reasons', 8, 0, 24, 7, 0), layout('mta_sources', 15, 0, 24, 4, 0),
         // Pies get half the width each so their legends can show the values.
         layout('mta_model_totals', 0, 0, 12, 3, 1), layout('mta_attributable_revenue', 0, 12, 12, 3, 1),
         layout('mta_first_pie', 3, 0, 12, 7, 1), layout('mta_last_pie', 3, 12, 12, 7, 1),

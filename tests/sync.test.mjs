@@ -759,6 +759,14 @@ test('section filters show on their cards, and a filter other tabs read stays in
     assert.deepEqual(inline(key, 'journey_paths'), ['journey_channel']);
     assert.deepEqual(inline(key, 'journey_order'), ['journey_example']);
   }
+  // Subscription renewals reaches Attribution health's three cards and nothing else.
+  for (const key of ['dashboard:mta', 'dashboard:foundation']) {
+    const dashboard = m.dashboards.get(installed.ids[key]);
+    const renewals = dashboard.dashcards.filter(card => card.parameter_mappings.some(mapping => mapping.parameter_id === 'mta_renewals'));
+    assert.deepEqual(renewals.map(card => card.card_id).sort(), ['mta_health', 'mta_reasons', 'mta_sources']
+      .map(name => installed.ids['question:' + name]).sort(), key);
+    assert.deepEqual(dashboard.parameters.find(parameter => parameter.id === 'mta_renewals')?.default, ['exclude'], key);
+  }
   assert.deepEqual(inline('dashboard:attribution', 'paid_attribution'), ['ad', 'ad_platform', 'ad_set', 'campaign', 'campaign_id']);
   assert.deepEqual(inline('dashboard:foundation', 'paid_attribution'), []);
   assert.deepEqual(inline('dashboard:summary', 'trend'), ['trend_values']);

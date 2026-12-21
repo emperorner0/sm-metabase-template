@@ -1857,11 +1857,48 @@ class InstalledSql(unittest.TestCase):
         for typed in ("'google_search_non_brand'", "'Google search non brand'"):
             self.assertEqual(len(query(self.db, "mta_models", mta_first_value=typed, mta_last_value=typed, **channel)), 1)
         self.assertEqual(query(self.db, "mta_models", mta_first_value="'Meta'", **channel), [])
-        self.assertEqual([r["source_system"] for r in query(self.db, "mta_sources", **scope)], ["Ga4"])
         # Other dimensions show and match exactly what is stored.
         ad = dict(scope, mta_dimension="'ad'")
         self.assertEqual([r["dimension_value"] for r in query(self.db, "mta_models", **ad)], ["google_search_non_brand"])
         self.assertEqual(query(self.db, "mta_models", mta_first_value="'Google search non brand'", **ad), [])
+
+    def test_attribution_health_counts_valid_online_orders_by_one_reason_each(self):
+        # Orders 1-7: creditable, a purchase-only renewal, email or SMS only, an unmatched tag, brand search,
+        # only (not set) tags, and one with no tracked journey. Order 8 is not valid.
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_transformed_v2.obt_orders AS
+          SELECT 'a' sm_store_id, 'online_dtc' sm_channel, i sm_order_key, i != 8 is_order_sm_valid,
+            TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime, IF(i = 2, 2, 1) sm_valid_order_index,
+            i = 2 is_recurring_subscription_order, (10 * i)::decimal(18,2) order_net_revenue FROM range(1, 9) t(i);
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT 'a' sm_store_id, i purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+            IF(purchase, 'purchase', 'visit') sm_event_name, 'ga4' source_system,
+            struct_pack(marketing_channels := i = 1, ads := false, campaigns := false, ad_groups := false,
+              landing_pages := true, email_sms := i = 3) sm_is_purchase_attributable_by,
+            struct_pack(marketing_channel_all := NOT purchase AND i IN (1, 3)) is_valid_touch,
+            struct_pack(marketing_channel := CASE WHEN purchase THEN NULL WHEN i = 1 THEN 'meta' WHEN i = 3 THEN 'email'
+              WHEN i = 5 THEN 'brand_search' ELSE '(other)' END) dimension_value,
+            struct_pack(event_utm_source := CASE WHEN purchase THEN NULL WHEN i = 4 THEN ' Shopify ' WHEN i = 5 THEN 'google'
+                WHEN i = 6 THEN '(not set)' END,
+              event_utm_medium := CASE WHEN purchase THEN NULL WHEN i = 4 THEN 'Web' WHEN i = 5 THEN 'cpc' WHEN i = 6 THEN '(not set)' END,
+              event_referrer_domain := NULL::varchar) attribution_metadata
+          FROM range(1, 7) t(i) CROSS JOIN (VALUES (true), (false)) rows(purchase)
+          WHERE purchase OR i != 2;
+        """)
+        def reasons(**filters):
+            return {r["reason"]: r["orders"] for r in query(self.db, "mta_reasons", store="sm_store_id='a'", **filters)}
+        self.assertEqual(reasons(mta_renewals="'exclude'"), {
+            "Creditable to a channel": 1, "No tracked journey": 1, "Only the purchase was recorded": 0,
+            "Only email or SMS touches": 1, "Tagged, but no channel rule matches": 1,
+            "Only touches attribution leaves out": 1, "Only untagged visits": 1})
+        self.assertEqual(reasons(mta_renewals="'include'")["Only the purchase was recorded"], 1)
+        health = {r["dimension"]: r for r in query(self.db, "mta_health", store="sm_store_id='a'", mta_renewals="'exclude'")}
+        self.assertEqual([health[k]["orders"] for k in ("All orders", "Tracked journey", "Marketing channel", "More than one touch")],
+                         [6, 5, 1, 5])
+        self.assertEqual(health["All orders"]["revenue"], 10 + 30 + 40 + 50 + 60 + 70)
+        sources = query(self.db, "mta_sources", store="sm_store_id='a'", mta_renewals="'exclude'")
+        self.assertEqual([(r["source_system"], r["orders"]) for r in sources], [("Ga4", 5), ("No tracked journey", 1)])
 
     def test_attribution_keeps_missing_conflicting_and_duplicate_evidence(self):
         self.db.execute("""
