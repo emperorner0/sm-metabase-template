@@ -11,7 +11,7 @@
  WHERE {{date}}
 ), mta_health_purchases AS (
  -- One row per tracked purchase. Reasons apply in this order, so each order has one: unmatched means no
- -- channel rule matched a tagged touch, (other); excluded means a visit ineligible by channel, event or page.
+ -- channel rule matched a tagged touch, (other); excluded means a channel the models never credit.
  SELECT sm_store_id, sm_order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
    IFNULL(LOGICAL_OR(is_purchase AND attributable_by.marketing_channels), FALSE) AS by_marketing_channel,
    IFNULL(LOGICAL_OR(is_purchase AND attributable_by.ads), FALSE) AS by_ad,
@@ -23,7 +23,7 @@
      IF(utm_source IS NULL AND utm_medium IS NULL, CONCAT('Referrer ', referrer),
        CONCAT(IFNULL(utm_source, '(none)'), ' / ', IFNULL(utm_medium, '(none)'))), NULL)) AS unmatched_visit,
    MIN(IF(NOT is_purchase AND excluded, channel, NULL)) AS excluded_visit,
-   COUNTIF(NOT is_purchase) > 0 AS multi_touch,
+   COUNTIF(NOT is_purchase) > 0 AS visited,
    CASE WHEN IFNULL(LOGICAL_OR(is_purchase AND attributable_by.marketing_channels), FALSE) THEN 'creditable'
      WHEN COUNTIF(NOT is_purchase) = 0 THEN 'purchase_only'
      WHEN LOGICAL_OR(NOT is_purchase AND channel_touch) THEN 'email_sms_only'
@@ -40,6 +40,6 @@
    IFNULL(p.by_campaign, FALSE) AS by_campaign, IFNULL(p.by_ad_group, FALSE) AS by_ad_group,
    IFNULL(p.by_landing_page, FALSE) AS by_landing_page, IFNULL(p.by_email_sms, FALSE) AS by_email_sms,
    CASE p.reason WHEN 'unmatched_tags' THEN p.unmatched_visit WHEN 'excluded_channel' THEN p.excluded_visit END AS visit_example,
-   IFNULL(p.multi_touch, FALSE) AS multi_touch, IFNULL(p.reason, 'not_tracked') AS reason
+   IFNULL(p.visited, FALSE) AS visited, IFNULL(p.reason, 'not_tracked') AS reason
  FROM mta_scope o LEFT JOIN mta_health_purchases p ON p.sm_store_id = o.sm_store_id AND p.sm_order_key = o.sm_order_key
 )

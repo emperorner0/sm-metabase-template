@@ -1826,26 +1826,31 @@ class InstalledSql(unittest.TestCase):
                          ["3", "10 or more"])
 
     def test_mta_compare_counts_orders_once_across_missing_and_conflicting_sources(self):
+        # Journey 6 is outside the selected orders, and still shows google is a channel the models credit. Only
+        # store b credits email, so store a's email order is one its journeys could not have matched.
         self.mta_orders()
         self.db.execute("""
           CREATE SCHEMA tenant_sm_experimental;
           CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
-          SELECT 'a' sm_store_id, i purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+          SELECT store sm_store_id, i purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
             IF(purchase,'purchase','visit') sm_event_name, struct_pack(marketing_channels := true) sm_is_purchase_attributable_by,
             struct_pack(marketing_channel := IF(purchase,0,1)) last_touch_conversion_impact,
-            struct_pack(marketing_channel := 'meta') dimension_value
-          FROM range(1,5) t(i) CROSS JOIN (VALUES (true),(false)) rows(purchase);
+            struct_pack(marketing_channel := channel) dimension_value
+          FROM (VALUES ('a',1,'meta'),('a',2,'meta'),('a',3,'meta'),('a',4,'meta'),('a',6,'google'),('b',4,'email')) t(store,i,channel) CROSS JOIN (VALUES (true),(false)) rows(purchase);
           CREATE TABLE tenant_sm_transformed_v2.fct_order_attribution_signals AS
           SELECT 'a' sm_store_id, i sm_order_key, 1 sm_utm_final_source_priority, channel sm_marketing_channel,
             TIMESTAMP '2020-10-12 15:00:00' order_processed_at, TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime
-          FROM (VALUES (1,'email'),(2,'meta'),(3,'meta'),(3,'google')) t(i,channel);
+          FROM (VALUES (1,'google'),(2,'meta'),(3,'meta'),(3,'google'),(4,'email')) t(i,channel);
         """)
         rows = query(self.db, "mta_compare", store="sm_store_id='a'")
         self.assertEqual({r['comparison']: r['orders'] for r in rows},
-                         {'Same channel': 1, 'Different channel': 1, 'No clear order source': 2, 'No journey credit': 1})
+                         {'Same channel': 1, 'Different channel': 1, "Order source the models don't credit": 1,
+                          'No clear order source': 1, 'No journey credit': 1})
         self.assertEqual(sum(r['revenue'] for r in rows), 500)
         different = next(r for r in rows if r['comparison'] == 'Different channel')
-        self.assertEqual((different["order_key"], different["order_source"], different["journey_last"]), (1, "email", "meta"))
+        self.assertEqual((different["order_key"], different["order_source"], different["journey_last"]), (1, "Google", "Meta"))
+        outside = next(r for r in rows if r['comparison'] == "Order source the models don't credit")
+        self.assertEqual((outside["order_key"], outside["order_source"], outside["journey_last"]), (4, "Email", "Meta"))
         self.db.execute("""
           UPDATE tenant_sm_transformed_v2.obt_orders SET sm_valid_order_index = 2,
             is_recurring_subscription_order = true, sm_order_type = 'Subscription & One-time' WHERE sm_order_key = 1
@@ -1953,16 +1958,20 @@ class InstalledSql(unittest.TestCase):
         def reasons(**filters):
             return {r["reason"]: r["orders"] for r in query(self.db, "mta_reasons", store="sm_store_id='a'", **filters)}
         self.assertEqual(reasons(mta_renewals="'exclude'"), {
-            "Creditable to a channel": 1, "No tracked journey": 3, "Only the purchase was recorded": 0,
+            "Creditable to a channel": 1, "No tracked journey": 3, "No qualifying visit": 0,
             "Email or SMS, no creditable channel": 1, "Tagged, but no channel rule matches": 1,
-            "Ineligible visit or channel": 1, "Only untagged visits": 1})
-        self.assertEqual(reasons(mta_renewals="'include'")["Only the purchase was recorded"], 1)
+            "A channel the models never credit": 1, "Only untagged visits": 1})
+        self.assertEqual(reasons(mta_renewals="'include'")["No qualifying visit"], 1)
+        groups = [(r["reason_group"], r["reason"]) for r in query(self.db, "mta_reasons", store="sm_store_id='a'")]
+        self.assertEqual([reason for group, reason in groups if group == "Not credited by design"],
+                         ["Email or SMS, no creditable channel", "A channel the models never credit"])
         health = {r["dimension"]: r for r in query(self.db, "mta_health", store="sm_store_id='a'", mta_renewals="'exclude'")}
-        self.assertEqual([health[k]["orders"] for k in ("All orders", "Tracked journey", "Marketing channel", "More than one touch")],
-                         [8, 5, 1, 5])
+        self.assertEqual([health[k]["orders"] for k in ("All orders", "Tracked journey", "With a visit before purchase", "Marketing channel")],
+                         [8, 5, 5, 1])
         self.assertEqual(health["All orders"]["revenue"], 10 + 30 + 40 + 50 + 60 + 70 + 90 + 100)
         sources = query(self.db, "mta_sources", store="sm_store_id='a'", mta_renewals="'exclude'")
-        self.assertEqual([(r["source_system"], r["orders"]) for r in sources], [("Ga4", 5), ("No tracked journey", 3)])
+        self.assertEqual([(r["source_system"], r["orders"], r["visited_share"], r["creditable_share"]) for r in sources],
+                         [("Ga4", 5, 1, .2), ("No tracked journey", 3, 0, 0)])
 
     def test_attribution_keeps_missing_conflicting_and_duplicate_evidence(self):
         self.db.execute("""

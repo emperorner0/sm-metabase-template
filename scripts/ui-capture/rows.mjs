@@ -444,17 +444,18 @@ export const rows = {
     {platform:'Meta',campaign:'Summer',creative:'Tote in motion',credit_scope:'Ad',spend:900,platform_conversions:31,first_credit:22,linear_credit:19.5,last_credit:18,placement_count:2,listed_spend_share:1,listed_last_share:1},
     {platform:'Google',campaign:'Brand',creative:'Store name',credit_scope:'Brand',spend:320,platform_conversions:25,first_credit:0,linear_credit:0,last_credit:0,placement_count:2,listed_spend_share:1,listed_last_share:1}],
   // Attribution health counts valid Online DTC orders, renewals left out: 4,120 orders, all tracked.
-  mta_health:[['All orders',4120,618000],['Tracked journey',4120,618000],['Marketing channel',2530,389000],['Ad',820,131000],
-    ['Campaign',760,124000],['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000],['More than one touch',4010,601000]]
+  mta_health:[['All orders',4120,618000],['Tracked journey',4120,618000],['With a visit before purchase',4010,601000],['Marketing channel',2530,389000],['Ad',820,131000],
+    ['Campaign',760,124000],['Ad group',790,127000],['Landing page',4010,601000],['Email/SMS',1240,176000]]
     .map(([dimension,orders,revenue]) => ({dimension,orders,order_share:orders/4120,revenue,revenue_share:revenue/618000})),
-  mta_reasons:[['Creditable to a channel',2530,389000],['No tracked journey',0,null],['Only the purchase was recorded',110,14000],
-    ['Email or SMS, no creditable channel',1000,141000],['Tagged, but no channel rule matches',230,35000],['Ineligible visit or channel',20,3000],
-    ['Only untagged visits',230,36000]].map(([reason,orders,revenue]) => ({reason,orders,order_share:orders/4120,revenue})),
-  mta_sources:[{source_system:'Ga4',orders:2310,order_share:2310/4120,revenue:352000,creditable_share:0.66},
-    {source_system:'Elevar',orders:1810,order_share:1810/4120,revenue:266000,creditable_share:0.56}],
-  mta_compare:[['Same channel',2100,319000],['Different channel',400,65000],['No journey credit',1590,229000],['No clear order source',30,5000]]
+  mta_reasons:[['Creditable to a channel','Creditable',2530,389000],['No tracked journey','Worth checking',0,null],['No qualifying visit','Worth checking',110,14000],
+    ['Tagged, but no channel rule matches','Worth checking',230,35000],['Only untagged visits','Worth checking',230,36000],
+    ['Email or SMS, no creditable channel','Not credited by design',1000,141000],['A channel the models never credit','Not credited by design',20,3000]]
+    .map(([reason,reason_group,orders,revenue]) => ({reason,reason_group,orders,order_share:orders/4120,revenue})),
+  mta_sources:[{source_system:'Ga4',orders:2310,order_share:2310/4120,revenue:352000,visited_share:0.98,creditable_share:0.66},
+    {source_system:'Elevar',orders:1810,order_share:1810/4120,revenue:266000,visited_share:0.965,creditable_share:0.56}],
+  mta_compare:[['Same channel',2100,319000],['Different channel',250,41000],["Order source the models don't credit",150,24000],['No journey credit',1590,229000],['No clear order source',30,5000]]
     .map(([comparison,orders,revenue],i)=>({comparison,orders,revenue,order_key:'sample-'+i,
-      order_source:['Google','Email','Meta',null][i],journey_last:['Google','Meta',null,'Email'][i]})),
+      order_source:['Google','Meta','Email','Meta',null][i],journey_last:['Google','Google','Meta',null,'Google'][i]})),
   mta_examples:[{reason:'Tagged, but no channel rule matches',order_key:'sample-7',source_system:'ga4',visit_example:'shopify / web',source_medium:'google / cpc',campaign:'(not set)',
     referrer:null,landing_page:'/shop',revenue:160,next_step:'Check visit tags with SourceMedium support'}],
   mta_model_totals:[{modeled_purchases:2530,attributable_revenue:389000}],
@@ -463,7 +464,7 @@ export const rows = {
   mta_models:[['Organic search',168000,161000,152000,1120,1080,1010],['Affiliate',61000,70000,80000,350,400,460],
     ['Meta',98000,92000,88000,640,610,580],['Google search non brand',62000,66000,69000,420,440,480]]
     .map(([dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions]) =>
-      ({dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions})),
+      ({dimension_value,first_revenue,linear_revenue,last_revenue,first_to_last_change:last_revenue-first_revenue,first_conversions,linear_conversions,last_conversions})),
   mta_days:[['Organic search',1120,4.9,168000],['Affiliate',350,15.9,61000],['Meta',640,8.7,98000],['Google search non brand',420,26,62000]]
     .map(([first_value,purchases,average_days,revenue]) => ({first_value,purchases,average_days,revenue})),
   mta_ads:[

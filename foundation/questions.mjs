@@ -738,11 +738,11 @@ export const questions = [
   // Attribution health: valid Online DTC orders by processed date, renewals left out unless included
   // (foundation/sql/include/mta_health_orders.sql), as on the App Starter's Attribution health.
   {...MTA_HEALTH, key: 'mta_health', name: 'Orders attribution can credit',
-    description: 'Valid Online DTC orders in range (renewals excluded unless you include them or select Recurring), then how many have a tracked journey, how many each dimension can credit (at least one valid touch there; for channel, ad, campaign and ad group, one that is not email or SMS), and how many recorded more than the purchase. Shares are of all the orders and their net revenue. Model analysis uses these same orders. Its dimension and minimum can narrow the selection.',
+    description: 'Valid Online DTC orders in range (renewals excluded unless you include them or select Recurring), then how many have a tracked journey, how many each dimension can credit (at least one valid touch there; for channel, ad, campaign and ad group, one that is not email or SMS), and how many have a recorded visit before the purchase. Shares are of all the orders and their net revenue. Model analysis uses these same orders. Its dimension and minimum can narrow the selection.',
     columns: headings({dimension: 'Measure', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue', revenue_share: 'Share of revenue'})},
   {...MTA_HEALTH, key: 'mta_reasons', name: 'Why orders cannot be credited to a channel',
-    description: 'Each order not creditable to a channel falls in the first reason that applies: no tracked journey; only the purchase was recorded; email or SMS with no creditable channel touch; a touch tagged (UTM source or medium, or referrer) that no channel rule matched; a visit excluded by its channel, event or page; or only untagged visits. An order that fits several counts under the first, so its later tags are not listed. (not set) counts as no tag. With the creditable orders they add up to every order.',
-    columns: headings({reason: 'Reason', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue'})},
+    description: 'Each order not creditable to a channel falls in the first reason that applies, checked in this order: no tracked journey; no qualifying visit before the purchase, as with most renewals; email or SMS with no creditable channel touch; a touch tagged (UTM source or medium, or referrer) that no channel rule matched; a channel the models never credit, such as brand search; or only untagged visits. Worth checking can be a tracking gap. Not credited by design needs no fix. An order that fits several counts under the first, so its later tags are not listed. (not set) counts as no tag. With the creditable orders they add up to every order.',
+    columns: headings({reason: 'Reason', reason_group: 'Group', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue'})},
   {...MTA_HEALTH, key: 'mta_examples', name: 'Recent orders behind each gap',
     description: 'Up to 25 orders per reason. Visit example shows one unmatched tag or excluded channel. Order tags can differ. Use the order key to check the evidence before requesting a mapping.',
     columns: headings({reason: 'Reason', order_key: 'Order key', source_system: 'Tracking source', visit_example: 'Visit example', source_medium: 'Order source / medium',
@@ -750,26 +750,26 @@ export const questions = [
   {...MTA_HEALTH, key: 'mta_compare', name: 'Order source vs. journey last touch',
     requires: {obt_orders: MTA_ORDERS, fct_order_attribution_signals: ATTRIBUTION_SOURCE.fct_order_attribution_signals,
       [MTA_JOURNEYS]: ['sm_store_id', 'purchase_sm_order_key', 'purchase_local_datetime', 'sm_event_name', 'dimension_value', 'sm_is_purchase_attributable_by', 'last_touch_conversion_impact']},
-    description: 'Compare one priority-1 signal with the last eligible marketing channel. Orders without a single credited last touch count separately, including incomplete or conflicting journeys. Credit differences do not measure incremental sales.',
+    description: 'The channel chosen from the order\'s own evidence against the last visit the models can credit. Different channel: the models credit both, and they are not the same. Order source the models don\'t credit: no journey in the dates credits that channel with a last touch, such as brand search, email or a survey answer, so the two could not have matched. No journey credit: the journey is missing, incomplete or conflicting. No clear order source: the order names no channel or more than one. A different channel does not mean incremental revenue.',
     columns: headings({comparison: 'Result', orders: 'Orders', revenue: 'Net revenue', order_key: 'Example order key',
       order_source: 'Example order source', journey_last: 'Example journey last touch'})},
   {...MTA_HEALTH, key: 'mta_sources', name: 'Orders by tracking source',
-    description: 'The website event feed that recorded each order\'s purchase. When several feeds recorded an order, SourceMedium keeps the journey with the most attribution detail. Orders with no tracked journey are one row.',
-    columns: headings({source_system: 'Tracking source', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue', creditable_share: 'Creditable to a channel'})},
+    description: 'One source per order: the most complete journey when several tools recorded the purchase, so a drop can mean another tool recorded more. Orders with no tracked journey are one row.',
+    columns: headings({source_system: 'Tracking source', orders: 'Orders', order_share: 'Share of orders', revenue: 'Revenue', visited_share: 'With a visit before purchase', creditable_share: 'Creditable to a channel'})},
   {...MTA_MODEL, key: 'mta_model_totals', name: 'Modeled purchases', display: 'scalar', settings: neutralScalar('modeled_purchases'),
     description: 'Valid Online DTC orders in the same selection as Health, attributable in the Model dimension with at least Minimum distinct values, and the first- and last-touch values selected.',
     variants: [{key: 'mta_attributable_revenue', name: 'Attributable revenue', display: 'scalar', settings: neutralScalar('attributable_revenue')}]},
   {...MTA_MODEL, key: 'mta_depth', name: 'Modeled purchases by distinct values',
-    description: 'How many distinct values of the Model dimension each modeled journey touched. Three visits from one landing page are one value.',
+    description: 'How many distinct values of the Model dimension each modeled journey touched. Three visits from one landing page are one value. Every model credits a purchase with one value to that value, so the models can differ only on the rest.',
     columns: headings({distinct_values: 'Distinct values', purchases: 'Purchases', purchase_share: 'Share of purchases', revenue: 'Revenue'})},
   {...MTA_MODEL, key: 'mta_models', name: 'Credit by model',
-    description: 'Revenue and purchases each value of the Model dimension earns in the modeled journeys. First touch credits the earliest valid touch, last touch the latest, linear splits each order equally across its valid touches, so each model adds up to the modeled revenue. Last touch can also credit ads, campaigns and ad groups in journeys that are not attributable there; those journeys are left out. Ranked by linear revenue; above 100 values, the first 99 are listed and the rest are combined in All other values, listed last.',
+    description: 'Revenue and purchases each value of the Model dimension earns in the modeled journeys. First touch credits the earliest valid touch, last touch the latest, linear splits each order equally across its valid touches, so each model adds up to the modeled revenue. First to last change is last-touch revenue minus first-touch revenue. Last touch can also credit ads, campaigns and ad groups in journeys that are not attributable there; those journeys are left out. Ranked by linear revenue; above 100 values, the first 99 are listed and the rest are combined in All other values, listed last.',
     // First- and last-touch purchases stay in the results but off the table, so every column fits at desktop width.
-    settings: {...showing(['dimension_value', 'first_revenue', 'linear_revenue', 'last_revenue', 'linear_conversions', 'first_conversions', 'last_conversions'],
-      ['dimension_value', 'first_revenue', 'linear_revenue', 'last_revenue', 'linear_conversions']),
-      'table.column_widths': [220, 200, 200, 200, 200]},
+    settings: {...showing(['dimension_value', 'first_revenue', 'linear_revenue', 'last_revenue', 'first_to_last_change', 'linear_conversions', 'first_conversions', 'last_conversions'],
+      ['dimension_value', 'first_revenue', 'linear_revenue', 'last_revenue', 'first_to_last_change', 'linear_conversions']),
+      'table.column_widths': [220, 160, 160, 160, 160, 160]},
     columns: headings({dimension_value: 'Value', first_revenue: 'First-touch revenue', linear_revenue: 'Linear revenue', last_revenue: 'Last-touch revenue',
-      first_conversions: 'First-touch purchases', linear_conversions: 'Linear purchases', last_conversions: 'Last-touch purchases'}),
+      first_to_last_change: 'First to last change', first_conversions: 'First-touch purchases', linear_conversions: 'Linear purchases', last_conversions: 'Last-touch purchases'}),
     variants: [
       {key: 'mta_first_pie', name: 'First-touch revenue', display: 'pie', settings: {'pie.dimension': 'dimension_value', 'pie.metric': 'first_revenue'}},
       {key: 'mta_last_pie', name: 'Last-touch revenue', display: 'pie', settings: {'pie.dimension': 'dimension_value', 'pie.metric': 'last_revenue'}},
@@ -882,9 +882,9 @@ export const columnTitles = {
 // compare2_<column> display like <column>; tests/formats.test.mjs requires every output
 // to be one of these or a dimension, so a new column cannot ship unformatted.
 export const outputFormats = {
-  order_share: 'percent', creditable_share: 'percent',
+  order_share: 'percent', visited_share: 'percent', creditable_share: 'percent',
   purchases: 'count', purchase_share: 'percent', revenue: 'currency', revenue_share: 'percent', modeled_purchases: 'count',
-  attributable_revenue: 'currency', first_revenue: 'currency', linear_revenue: 'currency', last_revenue: 'currency',
+  attributable_revenue: 'currency', first_revenue: 'currency', linear_revenue: 'currency', last_revenue: 'currency', first_to_last_change: 'currency',
   first_conversions: 'number', linear_conversions: 'number', last_conversions: 'number', average_days: 'number',
   platform_revenue: 'currency', first_roas: 'ratio', linear_roas: 'ratio', last_roas: 'ratio', ad_count: 'count',
   purchase_rows: 'count', purchase_revenue: 'currency', days_to_conversion: 'number', value_rank: 'number', value_count: 'count',
@@ -986,7 +986,7 @@ export const outputDimensions = [
   // Attribution health's per-touch and per-order flags (foundation/sql/include/mta_health_orders.sql).
   'visit_example', 'unmatched_visit', 'excluded_visit', 'landing_page', 'next_step', 'comparison', 'order_source', 'journey_last', 'last_channel', 'winner',
   'attributable_by', 'channel_touch', 'referrer', 'by_marketing_channel', 'by_ad', 'by_campaign', 'by_ad_group', 'by_landing_page',
-  'by_email_sms', 'multi_touch', 'unmatched', 'excluded', 'renewal', 'tracked',
+  'by_email_sms', 'visited', 'reason_group', 'is_credited', 'unmatched', 'excluded', 'renewal', 'tracked',
   'dimension', 'dimension_value', 'distinct_values', 'first_value', 'last_value', 'touch_value', 'is_purchase', 'attributable', 'ad_id', 'ad_name', 'tactic', 'kept_value',
   'selection_last_index', 'comparison_last_index', 'latest', 'cutoff',
   'sm_order_key','opener','closer','journey_status','primary_channel','survey','discount','primary_label','discovery',
@@ -1111,8 +1111,9 @@ function baseDashboards() {
     {key: 'dashboard:mta', label: 'Multi-touch attribution', name: 'SourceMedium multi-touch attribution',
       description: 'Health and models use valid Online DTC orders by processed date. Choose Recurring to isolate recurring orders. This includes renewals automatically. Ad creatives use touch dates and ignore order filters. MTA credit is not the order-level attribution on the Attribution dashboard, a platform claim or incremental sales.',
       tabs: ['Attribution health', 'Model analysis', 'Ad creatives'], cards: [
-        layout('mta_health', 0, 0, 24, 8, 0), layout('mta_reasons', 8, 0, 24, 7, 0), layout('mta_sources', 15, 0, 24, 4, 0),
-        layout('mta_compare', 19, 0, 24, 5, 0), layout('mta_examples', 24, 0, 24, 8, 0),
+        // Each fixed list is tall enough to show every row: nine measures, seven reasons, five comparison groups.
+        layout('mta_health', 0, 0, 24, 10, 0), layout('mta_reasons', 10, 0, 24, 8, 0), layout('mta_sources', 18, 0, 24, 5, 0),
+        layout('mta_compare', 23, 0, 24, 7, 0), layout('mta_examples', 30, 0, 24, 8, 0),
         // Pies get half the width each so their legends can show the values.
         layout('mta_model_totals', 0, 0, 12, 3, 1), layout('mta_attributable_revenue', 0, 12, 12, 3, 1),
         layout('mta_first_pie', 3, 0, 12, 7, 1), layout('mta_last_pie', 3, 12, 12, 7, 1),
