@@ -214,7 +214,7 @@
     {
       "metric_name": "website_sessions_summary",
       "metric_label": "Website Sessions (Executive Summary)",
-      "metric_description": "Website sessions from executive summary",
+      "metric_description": "Sessions from executive summary: the online store's website sessions on Online DTC rows and Amazon's sessions on Amazon rows. Group or filter by sm_channel to keep them apart.",
       "metric_type": "simple",
       "calculation": "SUM(website_sessions)",
       "has_filter": false,
