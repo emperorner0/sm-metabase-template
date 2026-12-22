@@ -773,7 +773,7 @@ export const questions = [
   {...MTA_MODEL, key: 'mta_models_chart', name: 'Revenue by model', display: 'bar',
     description: 'The ten values of the Model dimension with the most linear revenue, under each model. Credit by model has the rest.',
     settings: {'graph.dimensions': ['dimension_value'], 'graph.metrics': ['first_revenue', 'linear_revenue', 'last_revenue'],
-      'graph.x_axis.title_text': 'Value', 'graph.y_axis.title_text': 'Revenue',
+      'graph.x_axis.labels_enabled': false, 'graph.y_axis.title_text': 'Revenue',
       series_settings: {first_revenue: {title: 'First touch'}, linear_revenue: {title: 'Linear'}, last_revenue: {title: 'Last touch'}}}},
   {...MTA_MODEL, key: 'mta_days', name: 'Days to conversion by first touch',
     description: 'Average days from the first valid touch in the Model dimension to the purchase, by that first-touch value, over the modeled journeys. Each dimension measures from its own first valid touch. Ranked by purchases; above 100 values, the first 99 are listed and the rest are combined in All other values, listed last.',
