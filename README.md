@@ -11,7 +11,7 @@ the copy and the Metabase content are yours.
 
 **[Install with an agent](#install-with-a-coding-agent)** ·
 [Install by hand](#install-by-hand) ·
-[Open the demo](https://metabase-demo.sourcemedium.app/)
+[Open the demo](https://metabase-demo.sourcemedium.app/?utm_source=github&utm_medium=readme&utm_campaign=sm-metabase-template)
 
 _The demo runs on SourceMedium's demo warehouse with synthetic data. No sign-in
 required. It is a preview, never your own data._
@@ -75,7 +75,7 @@ On **Creatives**, select an ad to see its current copy, images and video links
 where supplied. The ranking requires a creative ID. Campaign or affiliate spend
 without one still counts in **Paid marketing**. In DemoCo, a platform such as
 Superfiliate can therefore show spend and an empty creative ranking for the same
-dates. [Explore the DemoCo Creatives dashboard](https://metabase-demo.sourcemedium.app/creatives).
+dates. [Explore the DemoCo Creatives dashboard](https://metabase-demo.sourcemedium.app/creatives?utm_source=github&utm_medium=readme&utm_campaign=sm-metabase-template).
 
 Comparisons work as they do in the
 [App Starter](https://github.com/source-medium/sm-app-template): **Compare with**
