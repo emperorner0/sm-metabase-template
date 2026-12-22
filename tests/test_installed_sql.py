@@ -1866,25 +1866,27 @@ class InstalledSql(unittest.TestCase):
         ambiguous, = query(self.db, "mta_compare", mta_subscription="'recurring'")
         self.assertEqual((ambiguous["comparison"], ambiguous["journey_last"]), ("No journey credit", None))
 
-    def test_mta_ads_names_platforms_and_unnamed_ads_and_leaves_out_brand(self):
+    def test_mta_ads_names_platforms_and_ads_and_keeps_what_names_no_ad(self):
         self.db.execute("""
           CREATE SCHEMA tenant_sm_experimental;
           CREATE TABLE tenant_sm_experimental.rpt_ad_attribution_performance_daily AS
-          SELECT 'a' sm_store_id, DATE '2020-10-12' date, platform source_system, 'ad_level' waterfall_level, id ad_id, name ad_name,
-            'Campaign' ad_campaign_name, tactic ad_campaign_tactic, NULL ad_creative_image_url, spend::double ad_spend,
+          SELECT 'a' sm_store_id, DATE '2020-10-12' date, channel sm_channel, platform source_system, level || '_level' waterfall_level,
+            id ad_id, name ad_name, 'Campaign' ad_campaign_name, tactic ad_campaign_tactic, NULL ad_creative_image_url, spend::double ad_spend,
             1.0 sm_first_touch_revenue, 1.0 sm_linear_revenue, 1.0 sm_last_touch_revenue, 2.0 ad_platform_reported_revenue
-          FROM (VALUES ('meta_ads','1','Tote','prospecting',10), ('facebook_ads','1','Tote','prospecting',5),
-                       ('google_ads','2',NULL,'prospecting',4), ('google_ads','3','Search','brand',100),
-                       ('meta_ads','90000000535607','Bag','prospecting',2), ('meta_ads','5','Bag','prospecting',1),
-                       ('meta_ads',NULL,'No ID','prospecting',50)) t(platform,id,name,tactic,spend)
+          FROM (VALUES ('online_dtc','ad','meta_ads','1','Tote','prospecting',10), ('online_dtc','ad','facebook_ads','1','Tote','prospecting',5),
+                       ('online_dtc','ad','google_ads','2',NULL,'prospecting',4), ('online_dtc','ad','google_ads','3','Search','brand',100),
+                       ('online_dtc','ad','meta_ads','90000000535607','Bag','prospecting',2), ('online_dtc','ad','meta_ads','5','Bag','prospecting',1),
+                       ('online_dtc','ad','meta_ads',NULL,'No ID','prospecting',50), ('online_dtc','campaign','google_ads',NULL,NULL,'prospecting',3),
+                       ('amazon','ad_group','amazon_ads',NULL,NULL,'prospecting',900)) t(channel,level,platform,id,name,tactic,spend)
         """)
         ads = query(self.db, "mta_ads", store="sm_store_id='a'", date="date = DATE '2020-10-12'")
         # Meta's two stored codes are one platform, so one ad ID is one row; brand campaigns get no credit;
-        # a name two ads share starts with the end of each one's ID; a row without an ad ID is not an ad.
+        # a name two ads share starts with the end of each one's ID; whatever names no ad is one row, first.
         self.assertEqual([(r["platform"], r["ad_id"], r["ad_name"], r["spend"]) for r in ads],
-                         [("Meta", "1", "Tote", 15), ("Google", "2", "Unnamed ad", 4),
+                         [(None, None, "Not matched to a specific ad", 53), ("Meta", "1", "Tote", 15), ("Google", "2", "Unnamed ad", 4),
                           ("Meta", "90000000535607", "#535607 · Bag", 2), ("Meta", "5", "#5 · Bag", 1)])
         self.assertEqual({r["ad_count"] for r in ads}, {4})
+        self.assertEqual((ads[0]["last_revenue"], ads[0]["last_roas"]), (2, None))
 
     def test_mta_shows_channels_as_words_and_filters_by_either_name(self):
         # One journey: a touch and its purchase row, the same value in every dimension.

@@ -468,6 +468,8 @@ export const rows = {
   mta_days:[['Organic search',1120,4.9,168000],['Affiliate',350,15.9,61000],['Meta',640,8.7,98000],['Google search non brand',420,26,62000]]
     .map(([first_value,purchases,average_days,revenue]) => ({first_value,purchases,average_days,revenue})),
   mta_ads:[
+    {image_url:null,platform:null,ad_id:null,ad_name:'Not matched to a specific ad',campaign:null,tactic:null,spend:812.40,first_revenue:2904.11,
+      linear_revenue:3120.75,last_revenue:3381.20,platform_revenue:1204.66,first_roas:null,linear_roas:null,last_roas:null,ad_count:2},
     {image_url:null,platform:'Meta',ad_id:'6885605',ad_name:'Tote in motion',campaign:'Summer',tactic:'prospecting',spend:7318.22,first_revenue:8421.91,
       linear_revenue:7455.46,last_revenue:7031.52,platform_revenue:19085.69,first_roas:8421.91/7318.22,linear_roas:7455.46/7318.22,last_roas:7031.52/7318.22,ad_count:2},
     {image_url:null,platform:'Google',ad_id:'8110804',ad_name:'Canvas search',campaign:'Shopping',tactic:'prospecting',spend:2522.69,first_revenue:3636.71,
