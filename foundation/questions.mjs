@@ -953,7 +953,7 @@ const start = (key, row, col, size_y) => {
 function baseDashboards() {
   return [
     {key: 'dashboard:live', label: 'Today (Live)', name: 'SourceMedium Today (Live)',
-      description: 'Live · provisional. Store-local today, each figure against the same part of the comparison day. Sales channel applies only to sales. Stores stay separate. Set refresh to one minute while viewing.',
+      description: 'Live · provisional. Store-local today, each figure against the same part of the comparison day. Sales channel narrows sales, sessions and ads. Stores stay separate. Set refresh to one minute while viewing.',
       // Each lead figure beside its pacing, as the App Starter and the iPhone app lead, then every
       // metric by section, then availability. Without single-store number cards, each pacing chart
       // spans the full 24 columns from col 0 (see dashboards()).
