@@ -63,7 +63,7 @@ delivers its tables, so a missing source never hides the others.
 | Attribution | Primary labels on valid orders, online purchase cohorts, first, linear and last credit, order evidence and paid placements | `obt_orders`, `fct_order_attribution_signals`, `obt_purchase_journeys_with_mta_models`, `rpt_ad_attribution_performance_daily` |
 | Attribution health | Valid Online DTC orders by processed date, tracking coverage, reasons for gaps with recent examples and next steps, and each order’s winning source compared with journey last touch | `obt_orders`, `obt_purchase_journeys_with_mta_models`, `fct_order_attribution_signals` |
 | Model analysis | Journeys for the same order selection, narrowed by dimension and minimum distinct values. Shows first, linear and last credit, journey depth and time to purchase | `obt_orders`, `obt_purchase_journeys_with_mta_models` |
-| Ad creatives | Spend, first, linear and last credit and ROAS by touch date for the 200 non-brand ads with the most spend, and the credit that matches no specific ad. Order filters do not apply | `rpt_ad_attribution_performance_daily` |
+| Ad creatives | Spend, first, linear and last credit and ROAS by touch date for the 200 non-brand ads with the most spend, every other ad together, and what matches no specific ad. Order filters do not apply | `rpt_ad_attribution_performance_daily` |
 | Data | Source availability per store, source freshness, the published metric catalog and the field dictionary | `sm_metadata` |
 
 Health and Model analysis exclude repeat recurring orders by default. Choosing

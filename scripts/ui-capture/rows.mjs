@@ -456,11 +456,11 @@ export const rows = {
   mta_compare:[['Same channel',2100,319000],['Different channel',250,41000],["Order source the models don't credit",150,24000],['No journey credit',1590,229000],['No clear order source',30,5000]]
     .map(([comparison,orders,revenue],i)=>({comparison,orders,revenue,order_key:'sample-'+i,
       order_source:['Google','Meta','Email','Meta',null][i],journey_last:['Google','Google','Meta',null,'Google'][i]})),
-  mta_examples:[{reason:'Tagged, but no channel rule matches',order_key:'sample-7',source_system:'ga4',visit_example:'shopify / web',source_medium:'google / cpc',campaign:'(not set)',
+  mta_examples:[{reason:'Tagged, but no channel rule matches',order_key:'sample-7',source_system:'Ga4',visit_example:'shopify / web',source_medium:'google / cpc',campaign:'(not set)',
     referrer:null,landing_page:'/shop',revenue:160,next_step:'Check visit tags with SourceMedium support'}],
   mta_model_totals:[{modeled_purchases:2530,attributable_revenue:389000}],
-  mta_depth:[['1',2030,311000],['2',430,66000],['3',70,12000]].map(([distinct_values,purchases,revenue]) =>
-    ({distinct_values,purchases,purchase_share:purchases/2530,revenue})),
+  mta_depth:[['1',2030,311000,0],['2',430,66000,430],['3',70,12000,70]].map(([distinct_values,purchases,revenue,can_differ]) =>
+    ({distinct_values,purchases,purchase_share:purchases/2530,revenue,can_differ})),
   mta_models:[['Organic search',168000,161000,152000,1120,1080,1010],['Affiliate',61000,70000,80000,350,400,460],
     ['Meta',98000,92000,88000,640,610,580],['Google search non brand',62000,66000,69000,420,440,480]]
     .map(([dimension_value,first_revenue,linear_revenue,last_revenue,first_conversions,linear_conversions,last_conversions]) =>
@@ -629,6 +629,8 @@ export const rows = {
   ...Object.fromEntries(questions.filter(q => q.literal).map(q => [q.key, presetRows(q.key)])),
 };
 
+rows.mta_models_chart = rows.mta_models.map(({dimension_value, first_revenue, linear_revenue, last_revenue}) =>
+  ({dimension_value, first_revenue, linear_revenue, last_revenue}));
 const movement = rows.subscription_movement[0];
 rows.subscription_period_comparison = [['Starts','period_starts'],['Active cancellations','period_cancellations'],['Passive endings','period_passive']]
   .map(([measure, key]) => {

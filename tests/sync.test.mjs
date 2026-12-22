@@ -763,7 +763,7 @@ test('section filters show on their cards, and a filter other tabs read stays in
   for (const key of ['dashboard:mta', 'dashboard:foundation']) {
     const dashboard = m.dashboards.get(installed.ids[key]);
     const orders = ['mta_health', 'mta_reasons', 'mta_sources', 'mta_compare', 'mta_examples',
-      'mta_model_totals', 'mta_attributable_revenue', 'mta_first_pie', 'mta_last_pie', 'mta_linear_pie', 'mta_depth', 'mta_models', 'mta_days']
+      'mta_model_totals', 'mta_attributable_revenue', 'mta_models_chart', 'mta_depth', 'mta_models', 'mta_days']
       .map(name => installed.ids['question:' + name]).sort();
     for (const filter of ['renewals','purchase','subscription','cart','response','survey','referrer','landing','none','direct','unset']) {
       const cards = dashboard.dashcards.filter(card => card.parameter_mappings.some(mapping => mapping.parameter_id === 'mta_' + filter));

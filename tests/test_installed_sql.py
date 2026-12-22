@@ -1825,6 +1825,51 @@ class InstalledSql(unittest.TestCase):
         self.assertEqual([r["distinct_values"] for r in query(self.db, "mta_depth", mta_min_values="3", **scope)],
                          ["3", "10 or more"])
 
+    def test_mta_depth_counts_purchases_the_models_can_credit_differently(self):
+        # By ad: order 1 has one ad. Order 2 has one ad and a later brand-search visit, which only last touch
+        # credits and the distinct count leaves out. Order 3 has two ads, and its first and last touch agree.
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT 'a' sm_store_id, k purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+            IF(ad IS NULL, 'purchase', 'visit') sm_event_name, 100::decimal(18,2) purchase_order_revenue,
+            struct_pack(marketing_channel := NULL::varchar, ad := ad, campaign := ad, ad_group := ad, landing_page := ad, email_sms := ad) dimension_value,
+            """ + ", ".join(f"struct_pack(marketing_channel := {v}, ad := {v}, campaign := {v}, ad_group := {v}, landing_page := {v}, email_sms := {v}) {name}"
+                           for name, v in (("first_touch_revenue_impact", "100 * f"), ("last_touch_revenue_impact", "100 * l"), ("linear_revenue_impact", "100 * s"),
+                                           ("first_touch_conversion_impact", "f"), ("last_touch_conversion_impact", "l"), ("linear_conversion_impact", "s"),
+                                           ("days_to_conversion", "1"))) + """,
+            struct_pack(marketing_channels := true, ads := true, campaigns := true, ad_groups := true, landing_pages := true, email_sms := true) sm_is_purchase_attributable_by,
+            struct_pack(marketing_channels := n, ads := n, campaigns := n, ad_groups := n, landing_pages := n, email_sms := n) unique_dimension_value_count
+          FROM (VALUES (1,1,NULL,0,0,0.0), (1,1,'Tote',1,1,1.0), (2,1,NULL,0,0,0.0), (2,1,'Tote',1,0,1.0), (2,1,'Brand',0,1,0.0),
+                       (3,2,NULL,0,0,0.0), (3,2,'Tote',1,0,0.4), (3,2,'Bag',0,0,0.3), (3,2,'Tote',0,1,0.3)) t(k,n,ad,f,l,s)
+        """)
+        self.mta_orders()
+        depth = query(self.db, "mta_depth", store="sm_store_id='a'", mta_dimension="'ad'", mta_min_values="1")
+        self.assertEqual([(r["distinct_values"], r["purchases"], r["can_differ"]) for r in depth], [("1", 2, 1), ("2", 1, 1)])
+
+    def test_mta_models_chart_draws_the_table_s_first_ten_values(self):
+        self.db.execute("""
+          CREATE SCHEMA tenant_sm_experimental;
+          CREATE TABLE tenant_sm_experimental.obt_purchase_journeys_with_mta_models AS
+          SELECT 'a' sm_store_id, 1 purchase_sm_order_key, TIMESTAMP '2020-10-12 10:00:00' purchase_local_datetime,
+            IF(i = 0, 'purchase', 'visit') sm_event_name, 78::decimal(18,2) purchase_order_revenue,
+            """ + ", ".join(f"struct_pack(marketing_channel := {v}, ad := {v}, campaign := {v}, ad_group := {v}, landing_page := {v}, email_sms := {v}) {name}"
+                           for name, v in (("dimension_value", "'Page ' || i"), ("first_touch_revenue_impact", "IF(i = 1, 78, 0)"),
+                                           ("last_touch_revenue_impact", "IF(i = 12, 78, 0)"), ("linear_revenue_impact", "i"),
+                                           ("first_touch_conversion_impact", "IF(i = 1, 1, 0)"), ("last_touch_conversion_impact", "IF(i = 12, 1, 0)"),
+                                           ("linear_conversion_impact", "i / 78"), ("days_to_conversion", "1"))) + """,
+            struct_pack(marketing_channels := true, ads := true, campaigns := true, ad_groups := true, landing_pages := true, email_sms := true) sm_is_purchase_attributable_by,
+            struct_pack(marketing_channels := 12, ads := 12, campaigns := 12, ad_groups := 12, landing_pages := 12, email_sms := 12) unique_dimension_value_count
+          FROM range(13) t(i)
+        """)
+        self.mta_orders()
+        scope = dict(store="sm_store_id='a'", mta_dimension="'landing_page'", mta_min_values="1")
+        table = query(self.db, "mta_models", **scope)
+        chart = query(self.db, "mta_models_chart", **scope)
+        self.assertEqual(len(table), 12)
+        self.assertEqual([r["dimension_value"] for r in chart], [f"Page {i}" for i in range(12, 2, -1)])
+        self.assertEqual(chart, [{key: row[key] for key in chart[0]} for row in table[:10]])
+
     def test_mta_compare_counts_orders_once_across_missing_and_conflicting_sources(self):
         # Journey 6 is outside the selected orders, and still shows google is a channel the models credit. Only
         # store b credits email, so store a's email order is one its journeys could not have matched.
@@ -1842,6 +1887,12 @@ class InstalledSql(unittest.TestCase):
             TIMESTAMP '2020-10-12 15:00:00' order_processed_at, TIMESTAMP '2020-10-12 10:00:00' order_processed_at_local_datetime
           FROM (VALUES (1,'google'),(2,'meta'),(3,'meta'),(3,'google'),(4,'email')) t(i,channel);
         """)
+        # A direct visit or a tag no channel rule matched names no channel, though it is the order's one winner.
+        for unnamed in ("(none)", "(other)", " "):
+            self.db.execute("UPDATE tenant_sm_transformed_v2.fct_order_attribution_signals SET sm_marketing_channel = ? WHERE sm_order_key = 4", [unnamed])
+            rows = {r["comparison"]: r["orders"] for r in query(self.db, "mta_compare", store="sm_store_id='a'")}
+            self.assertEqual(rows, {"Same channel": 1, "Different channel": 1, "No clear order source": 2, "No journey credit": 1}, unnamed)
+        self.db.execute("UPDATE tenant_sm_transformed_v2.fct_order_attribution_signals SET sm_marketing_channel = 'email' WHERE sm_order_key = 4")
         rows = query(self.db, "mta_compare", store="sm_store_id='a'")
         self.assertEqual({r['comparison']: r['orders'] for r in rows},
                          {'Same channel': 1, 'Different channel': 1, "Order source the models don't credit": 1,
@@ -1887,6 +1938,20 @@ class InstalledSql(unittest.TestCase):
                           ("Meta", "90000000535607", "#535607 · Bag", 2), ("Meta", "5", "#5 · Bag", 1)])
         self.assertEqual({r["ad_count"] for r in ads}, {4})
         self.assertEqual((ads[0]["last_revenue"], ads[0]["last_roas"]), (2, None))
+        # Past 200 ads the rest are one row, last, so the rows still add up to every ad's spend and credit.
+        self.db.execute("""
+          INSERT INTO tenant_sm_experimental.rpt_ad_attribution_performance_daily
+          SELECT 'a', DATE '2020-10-12', 'online_dtc', 'meta_ads', 'ad_level', 'tail-' || i, 'Tail ' || i, 'Campaign', 'prospecting', NULL, 0.5, 1, 1, 1, 2
+          FROM range(200) t(i)
+        """)
+        ads = query(self.db, "mta_ads", store="sm_store_id='a'", date="date = DATE '2020-10-12'")
+        self.assertEqual(len(ads), 202)
+        self.assertEqual(sum(r["ad_id"] is not None for r in ads), 200)
+        self.assertEqual({r["ad_count"] for r in ads}, {204})
+        rest = ads[-1]
+        self.assertEqual([rest[key] for key in ("ad_name", "ad_id", "platform", "campaign", "spend", "last_revenue", "last_roas")],
+                         ["All other ads", None, None, None, 2, 4, 2])
+        self.assertEqual((sum(r["spend"] for r in ads), sum(r["linear_revenue"] for r in ads)), (75 + 100, 7 + 200))
 
     def test_mta_shows_channels_as_words_and_filters_by_either_name(self):
         # One journey: a touch and its purchase row, the same value in every dimension.
@@ -1955,6 +2020,7 @@ class InstalledSql(unittest.TestCase):
         """)
         examples = query(self.db, "mta_examples", store="sm_store_id='a'")
         self.assertEqual({row["order_key"] for row in examples}, {3, 4, 5, 6, 7, 9, 10})
+        self.assertEqual({r["source_system"] for r in examples}, {"Ga4", None})
         self.assertEqual({r["order_key"]: r["visit_example"] for r in examples if r["visit_example"]},
                          {4: "shopify / web", 5: "brand_search"})
         def reasons(**filters):

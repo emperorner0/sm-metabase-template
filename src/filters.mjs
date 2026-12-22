@@ -68,6 +68,7 @@ function registry({store, asOf}) {
       ['campaign', 'Campaign'], ['ad_group', 'Ad group'], ['landing_page', 'Landing page'], ['email_sms', 'Email/SMS']], 'marketing_channel')},
     {id: 'mta_min_values', name: 'Minimum distinct values', variable: 'number', type: 'number/=', sectionId: 'number', required: true, default: [1]},
     {id: 'mta_first_value', name: 'First-touch value', variable: 'text', ...text},
+    {id: 'mta_last_value', name: 'Last-touch value', variable: 'text', ...text},
     // Health and model analysis share their order population
     // (foundation/sql/include/mta_order_scope.sql).
     {id: 'mta_renewals', name: 'Subscription renewals', variable: 'text', ...choice([['exclude', 'Exclude renewals'], ['include', 'Include renewals']], 'exclude')},
@@ -80,7 +81,6 @@ function registry({store, asOf}) {
     {id: 'mta_landing', name: 'Order landing page contains', variable: 'text', ...text},
     ...[['mta_none', '(none) / (none)'], ['mta_direct', '(direct) / (none)'], ['mta_unset', 'Campaign (not set)']]
       .map(([id, name]) => ({id, name, variable: 'text', ...list([['exclude', 'Exclude'], ['only', 'Only']])})),
-    {id: 'mta_last_value', name: 'Last-touch value', variable: 'text', ...text},
     // The format's display name (foundation/sql/include/creative_format_filter.sql), so the
     // formats table's (none) row, a format a platform left blank, filters like any other.
     {id: 'asset_role', name: 'Asset type', column: 'asset_role', type: 'string/='},

@@ -35,7 +35,9 @@
    FROM mta_health_touches) touches
  WHERE sm_order_key IS NOT NULL GROUP BY 1, 2 HAVING COUNTIF(is_purchase) > 0
 ), mta_health_orders AS (
- SELECT o.*, p.sm_order_key IS NOT NULL AS tracked, p.source_system,
+ SELECT o.*, p.sm_order_key IS NOT NULL AS tracked,
+   -- Source systems read as words, as in the App Starter (formatLabel): ga4 is Ga4.
+   CONCAT(UPPER(SUBSTR(REPLACE(TRIM(p.source_system), '_', ' '), 1, 1)), SUBSTR(REPLACE(TRIM(p.source_system), '_', ' '), 2)) AS source_system,
    IFNULL(p.by_marketing_channel, FALSE) AS by_marketing_channel, IFNULL(p.by_ad, FALSE) AS by_ad,
    IFNULL(p.by_campaign, FALSE) AS by_campaign, IFNULL(p.by_ad_group, FALSE) AS by_ad_group,
    IFNULL(p.by_landing_page, FALSE) AS by_landing_page, IFNULL(p.by_email_sms, FALSE) AS by_email_sms,
